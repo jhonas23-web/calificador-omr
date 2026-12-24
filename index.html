@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f2937">
+<title>Calificador de Exámenes OMR</title>
+<link rel="stylesheet" href="style.css">
+
+<!-- App instalable en el celular (ver pwa.js y sw.js) -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="iconos/icono-192.png">
+<link rel="apple-touch-icon" href="iconos/icono-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Calificador">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+</head>
+<body>
+
+<header class="cabecera">
+  <div class="marca">Calificador OMR</div>
+  <div id="estadoCV" class="chip chip-espera">Cargando OpenCV…</div>
+</header>
+
+<nav class="tabs">
+  <button class="tab activa" data-vista="config">Configuración</button>
+  <button class="tab" data-vista="escanear">Escanear</button>
+  <button class="tab" data-vista="resultados">Resultados <span id="contResultados" class="badge">0</span></button>
+</nav>
+
+<main>
+
+<div class="barra-examen">
+  <label for="selExamen">Examen</label>
+  <select id="selExamen"></select>
+  <button id="btnNuevoExamen" class="btn btn-suave" type="button">+ Nuevo</button>
+</div>
+
+<div id="avisoVersion" class="aviso-app oculto">
+  <span>Hay una <b>versión nueva</b> de la app.</span>
+  <button id="btnActualizar" class="btn btn-primario" type="button">Actualizar</button>
+</div>
+
+<div id="avisoInstalar" class="aviso-app oculto">
+  <span id="textoInstalar"></span>
+  <button id="btnInstalar" class="btn btn-primario oculto" type="button">Instalar</button>
+  <button id="btnOcultarInstalar" class="btn btn-suave" type="button">Ahora no</button>
+</div>
+
+<!-- La configuración guardada venía de la versión anterior (otra escala). -->
+<div id="avisoEscala" class="aviso-app aviso-fuerte oculto">
+  <span id="textoEscala"></span>
+  <button id="btnEscalaOk" class="btn btn-suave" type="button">Entendido</button>
+</div>
+
+<!-- Cambió la clave, los puntajes o la exigencia y ya había exámenes calificados. -->
+<div id="avisoPendiente" class="aviso-app aviso-fuerte oculto">
+  <span id="textoPendiente"></span>
+  <button id="btnRecalificar" class="btn btn-primario" type="button">Recalificar</button>
+  <button id="btnEsOtro" class="btn btn-suave" type="button">Es otro examen</button>
+  <button id="btnDeshacerCambios" class="btn btn-suave" type="button">Deshacer cambios</button>
+</div>
+
+<!-- =================== VISTA: CONFIGURACIÓN =================== -->
+<section id="vista-config" class="vista activa">
+
+  <div class="tarjeta">
+    <h2>1. Examen</h2>
+    <p class="ayuda">Cada examen guarda su propia clave, sus puntajes y sus resultados. Por ejemplo,
+      uno para Nivel 1 y otro para Nivel 2. Estos datos salen en el Excel y en las boletas.</p>
+    <div class="fila-campos">
+      <label class="campo"><span>Nombre del examen</span>
+        <input type="text" id="inExamen" placeholder="Examen de Ranking · Nivel 1"></label>
+      <label class="campo"><span>Institución</span>
+        <input type="text" id="inInstitucion" placeholder="I.E.P. …"></label>
+      <label class="campo"><span>Fecha</span>
+        <input type="date" id="inFecha"></label>
+    </div>
+    <button id="btnEliminarExamen" class="btn btn-peligro" type="button">Eliminar este examen</button>
+  </div>
+
+  <div class="tarjeta">
+    <h2>2. Hoja de respuestas</h2>
+    <p class="ayuda">Elige qué tipo de hoja vas a calificar.</p>
+
+    <div class="opciones-formato">
+      <label class="opcion">
+        <input type="radio" name="formato" value="plantilla" checked>
+        <span class="opcion-cuerpo">
+          <b>Plantilla propia</b>
+          <small>La que imprimes desde <a href="plantilla.html" target="_blank">plantilla.html</a>:
+            4 cuadrados negros en las esquinas y burbujas vacías.</small>
+        </span>
+      </label>
+      <label class="opcion">
+        <input type="radio" name="formato" value="externa">
+        <span class="opcion-cuerpo">
+          <b>Hoja externa con marco de color</b>
+          <small>Hojas pre-impresas con un marco naranja/rojizo alrededor de la grilla y la
+            letra impresa dentro de cada burbuja (Ⓐ Ⓑ Ⓒ).</small>
+        </span>
+      </label>
+    </div>
+
+    <div class="fila-campos">
+      <label class="campo">
+        <span>Total de preguntas</span>
+        <input type="number" id="numPreguntas" min="1" max="200" value="50">
+      </label>
+      <label class="campo oculto" id="camposExterna">
+        <span>Columnas de preguntas en la hoja</span>
+        <select id="bloques">
+          <option value="1">1 columna</option>
+          <option value="2" selected>2 columnas (ej. 1–40 y 41–80)</option>
+          <option value="3">3 columnas</option>
+        </select>
+      </label>
+    </div>
+    <p class="ayuda" id="ayudaNumPreguntas"></p>
+    <p class="ayuda" id="avisoColumnas"></p>
+  </div>
+
+  <div class="tarjeta">
+    <h2>3. Clave de respuestas</h2>
+    <p class="ayuda">Pégala, léela de una hoja marcada por ti, o elígela pregunta por pregunta.</p>
+
+    <label class="campo campo-ancho">
+      <span>Pegar clave (ej: <code>1:A,2:C,3:B</code> o simplemente <code>ACBED…</code>)</span>
+      <textarea id="claveTexto" rows="3" placeholder="1:A,2:C,3:B,4:E,5:A …"></textarea>
+    </label>
+    <div class="fila-botones">
+      <button id="btnAplicarClave" class="btn btn-primario">Aplicar clave pegada</button>
+      <button id="btnClaveFoto" class="btn btn-suave" type="button">Leer de una hoja marcada…</button>
+      <button id="btnLimpiarClave" class="btn btn-suave">Limpiar clave</button>
+      <input type="file" id="inputClave" accept="image/*" hidden>
+    </div>
+    <p id="estadoClave" class="ayuda"></p>
+
+    <details id="detalleClave" class="plegable">
+      <summary>Ver y corregir pregunta por pregunta</summary>
+      <div id="gridClave" class="grid-clave"></div>
+    </details>
+  </div>
+
+  <div class="tarjeta">
+    <h2>4. Cursos y puntajes</h2>
+    <p class="ayuda">Cuánto vale cada pregunta correcta. Los rangos no pueden superponerse y deben
+      cubrir todas las preguntas. El <b>curso</b> es opcional: si lo pones, tendrás el resultado
+      por curso. Con ★ lo destacas en el informe.</p>
+
+    <div class="tabla-scroll">
+      <table class="tabla" id="tablaRangos">
+        <thead>
+          <tr><th>Curso</th><th>Desde</th><th>Hasta</th><th>Puntos c/u</th><th></th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="fila-botones">
+      <button id="btnAgregarRango" class="btn btn-primario">+ Agregar rango</button>
+    </div>
+
+    <div id="validacionRangos" class="validacion"></div>
+
+    <div class="resumen-puntaje">
+      <span>Puntaje máximo total posible</span>
+      <strong id="puntajeMaximo">0</strong>
+    </div>
+  </div>
+
+  <div class="tarjeta">
+    <h2>5. Exigencia con las marcas</h2>
+    <p class="ayuda">Una pregunta es <b>NULA</b> (0 puntos) si tiene dos marcas, o si la marca no es
+      lo bastante clara. Aquí decides qué tan clara debe ser. En los tres niveles las dobles
+      marcas se anulan igual.</p>
+
+    <div class="opciones-formato opciones-fila">
+      <label class="opcion">
+        <input type="radio" name="exigencia" value="flexible">
+        <span class="opcion-cuerpo"><b>Flexible</b><small>Acepta también lápiz muy claro.</small></span>
+      </label>
+      <label class="opcion">
+        <input type="radio" name="exigencia" value="normal" checked>
+        <span class="opcion-cuerpo"><b>Normal</b> <small>Recomendada. Anula solo lo que no se distingue bien.</small></span>
+      </label>
+      <label class="opcion">
+        <input type="radio" name="exigencia" value="estricta">
+        <span class="opcion-cuerpo"><b>Estricta</b><small>Pide burbujas bien rellenas; anula las marcas flojas.</small></span>
+      </label>
+    </div>
+
+    <details id="detalleAjustes" class="plegable">
+      <summary>Ajustes avanzados</summary>
+      <div class="escala">
+        <div class="escala-barra">
+          <span class="tramo tramo-blanco" id="tramoBlanco">En blanco</span>
+          <span class="tramo tramo-nulo" id="tramoNulo">NULA</span>
+          <span class="tramo tramo-valida" id="tramoValida">Válida</span>
+        </div>
+        <p class="escala-pie">0 % = igual que una burbuja vacía · 100 % = tan oscura como la tinta impresa.</p>
+      </div>
+      <div class="fila-campos">
+        <label class="campo">
+          <span>Marca mínima: <b id="lblMinima"></b></span>
+          <input type="range" id="minima" min="8" max="30" step="1">
+          <small class="ayuda">Por debajo, la burbuja se considera <b>en blanco</b>.</small>
+        </label>
+        <label class="campo">
+          <span>Marca válida: <b id="lblUmbral"></b></span>
+          <input type="range" id="umbral" min="20" max="60" step="1">
+          <small class="ayuda">Desde aquí cuenta. Entre la mínima y esta, la pregunta es <b>nula</b>.</small>
+        </label>
+        <label class="campo">
+          <span>Margen de doble marca: <b id="lblMargen"></b></span>
+          <input type="range" id="margen" min="5" max="30" step="1">
+          <small class="ayuda">Si dos burbujas marcadas se parecen más que esto, es <b>doble marca</b>.</small>
+        </label>
+      </div>
+      <div id="avisoSensibilidad" class="validacion"></div>
+    </details>
+  </div>
+
+  <div class="tarjeta">
+    <h2>6. Lista de estudiantes <small>(opcional)</small></h2>
+    <p class="ayuda">Uno por línea; si tiene código, sepáralo con punto y coma:
+      <code>Ana Pérez Rojas; 2026-014</code>. Sirve para completar nombres solos y saber quién falta.</p>
+    <textarea id="inAlumnos" rows="4" placeholder="Ana Pérez Rojas&#10;Luis Soto Vega"></textarea>
+    <p id="estadoAlumnos" class="ayuda"></p>
+  </div>
+
+  <div class="tarjeta">
+    <h2>Guardado y copia de seguridad</h2>
+    <p class="ayuda">Todo se guarda solo en este navegador y nada se envía a ningún servidor. Haz una
+      copia para pasar los exámenes a otro equipo o por si se borran los datos del navegador.
+      El archivo contiene nombres, notas y fotos: guárdalo en un lugar seguro.</p>
+    <p id="estadoOffline" class="ayuda oculto"></p>
+    <div class="fila-botones">
+      <button id="btnCopiaGuardar" class="btn btn-primario" type="button">Guardar copia</button>
+      <button id="btnCopiaAbrir" class="btn btn-suave" type="button">Abrir una copia…</button>
+      <button id="btnResetConfig" class="btn btn-peligro">Resetear configuración</button>
+      <input type="file" id="inputCopia" accept=".json,application/json" hidden>
+      <span id="estadoGuardado" class="ayuda"></span>
+    </div>
+  </div>
+
+</section>
+
+<!-- =================== VISTA: ESCANEAR =================== -->
+<section id="vista-escanear" class="vista">
+
+  <div id="bloqueoConfig" class="alerta alerta-aviso oculto"></div>
+
+  <div class="tarjeta">
+    <h2>Calificar hojas</h2>
+
+    <div id="zonaSoltar" class="zona-soltar">
+      <input type="file" id="inputArchivo" accept="image/*" multiple hidden>
+      <input type="file" id="inputCamara" accept="image/*" capture="environment" hidden>
+      <div class="solo-mouse">
+        <p class="zona-titulo">Arrastra aquí las fotos de los exámenes</p>
+        <p class="zona-o">— o —</p>
+      </div>
+      <div class="zona-botones">
+        <button id="btnGuiada" class="btn btn-primario solo-tactil" type="button">Cámara guiada</button>
+        <button id="btnCamara" class="btn btn-suave solo-tactil" type="button">Tomar una foto</button>
+        <button id="btnElegir" class="btn btn-primario" type="button">Elegir fotos…</button>
+      </div>
+      <p class="zona-nota solo-tactil-bloque">
+        La <b>cámara guiada</b> te dice cómo encuadrar y dispara sola cuando la hoja se ve bien.
+      </p>
+      <p class="zona-nota">
+        Con una sola foto verás el detalle para revisarla; con <b>varias a la vez</b> se califican
+        en lote y se guardan solas, usando el nombre del archivo como nombre del estudiante.
+      </p>
+    </div>
+
+    <ul class="consejos" id="consejos"></ul>
+
+    <div id="mensajeEscaneo" class="alerta oculto" role="status"></div>
+
+    <div id="bloqueRevision" class="fila-botones oculto">
+      <button id="btnRapidaNulas" class="btn btn-primario" type="button"></button>
+      <button id="btnRapidaVerificar" class="btn btn-suave" type="button"></button>
+      <button id="btnIrResultados" class="btn btn-suave" type="button">Ver el ranking</button>
+    </div>
+
+    <div id="progreso" class="progreso oculto">
+      <div class="barra"><div id="barraRelleno" class="barra-relleno"></div></div>
+      <p id="progresoTexto" class="progreso-texto"></p>
+      <ul id="listaLote" class="lista-lote"></ul>
+    </div>
+  </div>
+
+  <div id="tarjetaResultado" class="tarjeta oculto">
+    <h2>Resultado de la hoja</h2>
+
+    <div class="resultado-cabecera">
+      <div class="marcador marcador-principal">
+        <span class="marcador-valor" id="resPuntaje">0</span>
+        <span class="marcador-etq">de <b id="resMaximo">0</b> puntos (<span id="resPorcentaje">0%</span>)</span>
+      </div>
+      <div class="marcador">
+        <span class="marcador-valor" id="resCorrectas">0</span>
+        <span class="marcador-etq">correctas</span>
+      </div>
+      <div class="marcador">
+        <span class="marcador-valor" id="resNulas">0</span>
+        <span class="marcador-etq">nulas</span>
+      </div>
+      <div class="marcador">
+        <span class="marcador-valor" id="resBlancos">0</span>
+        <span class="marcador-etq">en blanco</span>
+      </div>
+    </div>
+
+    <div id="calidadFoto" class="calidad"></div>
+    <div id="avisoModoRevision" class="alerta alerta-info oculto"></div>
+
+    <h3>Preguntas por revisar</h3>
+    <p class="ayuda">Si la app se equivocó en <b>cualquier otra</b> pregunta, toca la burbuja
+      correcta en la hoja de abajo o usa la columna «Corregir» de la tabla.</p>
+    <div id="panelRevision" class="panel-revision"></div>
+
+    <h3>Datos del estudiante</h3>
+    <div class="recorte-wrap" id="recorteWrap">
+      <canvas id="canvasCabecera" class="recorte"></canvas>
+    </div>
+    <div class="fila-campos">
+      <label class="campo"><span>Nombre</span><input type="text" id="inNombre" list="listaAlumnos" autocomplete="off" placeholder="Nombre del estudiante"></label>
+      <label class="campo"><span>Código</span><input type="text" id="inCodigo" autocomplete="off" placeholder="Código"></label>
+    </div>
+
+    <div class="fila-botones">
+      <button id="btnGuardarResultado" class="btn btn-exito">Guardar resultado</button>
+      <button id="btnDescartar" class="btn btn-suave">Descartar esta hoja</button>
+    </div>
+
+    <h3>Hoja detectada</h3>
+    <p class="leyenda">
+      <span><span class="pt pt-verde"></span> correcta</span>
+      <span><span class="pt pt-roja"></span> incorrecta</span>
+      <span><span class="pt pt-amarilla"></span> nula por doble marca</span>
+      <span><span class="pt pt-amarilla-guion"></span> nula por marca poco clara</span>
+      <span><span class="pt pt-guion"></span> respuesta correcta esperada</span>
+      <span><span class="pt pt-azul"></span> corregida por ti</span>
+    </p>
+    <p class="ayuda">Toca una burbuja para fijar esa letra como respuesta. Tócala otra vez
+      para devolverle la decisión a la app.</p>
+    <div class="overlay-wrap">
+      <canvas id="canvasOverlay" class="overlay overlay-clicable"></canvas>
+    </div>
+
+    <details class="plegable">
+      <summary>Detalle por pregunta</summary>
+      <div class="tabla-scroll tabla-alta">
+        <table class="tabla tabla-detalle">
+          <thead>
+            <tr><th>#</th><th>Detectada</th><th>Correcta</th><th>Estado</th><th>Puntos</th><th>Corregir</th></tr>
+          </thead>
+          <tbody id="tbodyDetalle"></tbody>
+        </table>
+      </div>
+    </details>
+  </div>
+
+</section>
+
+<!-- =================== VISTA: RESULTADOS =================== -->
+<section id="vista-resultados" class="vista">
+
+  <div id="sinResultados" class="tarjeta vacio">
+    <p><b>Todavía no hay exámenes calificados.</b></p>
+    <p class="ayuda">Sube las fotos en la pestaña Escanear y aquí aparecerán el ranking, el
+      resultado por curso y el informe en Excel.</p>
+    <button id="btnIrEscanear" class="btn btn-primario" type="button">Ir a Escanear</button>
+  </div>
+
+  <div id="conResultados" class="oculto">
+    <div class="resultado-cabecera">
+      <div class="marcador"><span class="marcador-valor" id="resumenN">0</span><span class="marcador-etq">estudiantes</span></div>
+      <div class="marcador"><span class="marcador-valor" id="resumenProm">0</span><span class="marcador-etq">promedio</span></div>
+      <div class="marcador"><span class="marcador-valor" id="resumenAlto">0</span><span class="marcador-etq">más alto</span></div>
+      <div class="marcador"><span class="marcador-valor" id="resumenBajo">0</span><span class="marcador-etq">más bajo</span></div>
+    </div>
+
+    <div id="avisosResultados"></div>
+
+    <div class="tarjeta">
+      <div class="fila-botones">
+        <button id="btnExportarExcel" class="btn btn-primario">Informe en Excel</button>
+        <button id="btnImprimirTodas" class="btn btn-suave" type="button">Imprimir boletas</button>
+        <button id="btnExportarCSV" class="btn btn-suave">CSV</button>
+        <button id="btnLimpiarResultados" class="btn btn-peligro">Borrar resultados</button>
+      </div>
+
+      <div class="segmentos" role="tablist">
+        <button type="button" class="segmento activa" data-panel="ranking">Ranking</button>
+        <button type="button" class="segmento" data-panel="cursos">Por curso</button>
+        <button type="button" class="segmento" data-panel="preguntas">Por pregunta</button>
+      </div>
+
+      <div id="panel-ranking" class="panel">
+        <input type="search" id="buscarNombre" placeholder="Buscar estudiante…" aria-label="Buscar estudiante">
+        <p class="ayuda">Toca un encabezado para ordenar. El nombre y el código se editan aquí mismo.</p>
+        <div class="tabla-scroll">
+          <table class="tabla" id="tablaResultados">
+            <thead>
+              <tr>
+                <th data-orden="puesto">Puesto</th>
+                <th data-orden="nombre">Nombre</th>
+                <th data-orden="codigo">Código</th>
+                <th data-orden="puntaje">Puntaje</th>
+                <th data-orden="correctas">Correctas</th>
+                <th data-orden="incorrectas">Incorrectas</th>
+                <th data-orden="blancos">En blanco</th>
+                <th data-orden="nulas">Nulas</th>
+                <th data-orden="pendientes">Por revisar</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="tbodyResultados"></tbody>
+          </table>
+        </div>
+        <details id="bloqueFaltan" class="plegable oculto">
+          <summary id="tituloFaltan"></summary>
+          <p id="listaFaltan" class="ayuda"></p>
+        </details>
+      </div>
+
+      <div id="panel-cursos" class="panel oculto"></div>
+
+      <div id="panel-preguntas" class="panel oculto">
+        <p class="ayuda">«Error más común» es la alternativa equivocada que más eligieron: señala una
+          confusión del grupo o una clave mal puesta.</p>
+        <div class="tabla-scroll">
+          <table class="tabla">
+            <thead><tr>
+              <th>#</th><th>Curso</th><th>Clave</th><th>Acierto</th><th>Correctas</th><th>Incorrectas</th>
+              <th>En blanco</th><th>Nulas</th><th>Error más común</th>
+            </tr></thead>
+            <tbody id="tbodyPreguntas"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<datalist id="listaAlumnos"></datalist>
+<div id="avisos" class="avisos" role="status" aria-live="polite"></div>
+<div id="impresion" class="impresion"></div>
+
+<!-- Pregunta con botones (ver preguntar() en app.js) -->
+<dialog id="dlgPregunta" class="dialogo">
+  <h2 id="dlgTitulo"></h2>
+  <p id="dlgTexto"></p>
+  <div id="dlgBotones" class="dialogo-botones"></div>
+</dialog>
+
+<dialog id="dlgNuevo" class="dialogo">
+  <form method="dialog" id="formNuevo">
+    <h2>Examen nuevo</h2>
+    <label class="campo"><span>Nombre</span>
+      <input type="text" id="nuevoNombre" required placeholder="Examen de Ranking · Nivel 2"></label>
+    <label class="casilla"><input type="checkbox" id="nuevoCopiar" checked>
+      Usar la misma hoja, cursos y puntajes de «<span id="nuevoDesde"></span>» (la clave empieza vacía)</label>
+    <div class="dialogo-botones">
+      <button type="button" class="btn btn-suave" id="nuevoCancelar">Cancelar</button>
+      <button type="submit" class="btn btn-primario">Crear</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgBoleta" class="dialogo dialogo-ancho">
+  <div class="boleta-marco"><img id="boletaImagen" alt="Boleta del estudiante"></div>
+  <div class="dialogo-botones">
+    <button type="button" class="btn btn-suave" id="boletaCerrar">Cerrar</button>
+    <button type="button" class="btn btn-suave" id="boletaImprimir">Imprimir o PDF</button>
+    <button type="button" class="btn btn-suave" id="boletaDescargar">Descargar imagen</button>
+    <button type="button" class="btn btn-primario" id="boletaCompartir">Compartir</button>
+  </div>
+</dialog>
+
+<!-- Revisión rápida (rapida.js) -->
+<dialog id="rapida" class="dialogo rapida">
+  <div class="rapida-cabeza">
+    <button type="button" class="btn btn-suave" id="rapidaAtras">‹ Anterior</button>
+    <span id="rapidaCuenta"></span>
+    <button type="button" class="btn btn-suave" id="rapidaCerrar">Cerrar</button>
+  </div>
+  <div class="barra"><div id="rapidaRelleno" class="barra-relleno"></div></div>
+  <div id="rapidaFicha">
+    <p class="rapida-titulo"><b id="rapidaPregunta"></b> <span id="rapidaNombre"></span></p>
+    <div id="rapidaRecorte"></div>
+    <p id="rapidaLectura" class="rapida-lectura"></p>
+    <div id="rapidaBotones" class="rev-botones"></div>
+    <button type="button" class="btn btn-exito rapida-dejar" id="rapidaDejar">Está bien así</button>
+    <p class="ayuda solo-mouse">Teclas: <b>A–E</b> elegir · <b>Enter</b> está bien así · <b>0</b> en blanco ·
+      <b>N</b> nula · <b>←</b> anterior</p>
+  </div>
+  <div id="rapidaFin" class="rapida-fin oculto">
+    <p class="rapida-listo">✓</p>
+    <p id="rapidaFinTexto"></p>
+    <button type="button" class="btn btn-primario" id="rapidaCerrarFin">Listo</button>
+  </div>
+</dialog>
+
+<!-- Cámara guiada (camara.js) -->
+<dialog id="camara" class="camara">
+  <video id="camVideo" playsinline muted></video>
+  <canvas id="camCongelada" class="oculto"></canvas>
+  <canvas id="camGuia"></canvas>
+  <div class="cam-arriba">
+    <button type="button" class="cam-btn" id="camCerrar" aria-label="Cerrar cámara">✕</button>
+    <p id="camConsejo" class="cam-consejo" role="status"></p>
+    <button type="button" class="cam-btn oculto" id="camLinterna" aria-label="Linterna" aria-pressed="false">Luz</button>
+  </div>
+  <div id="camPie" class="cam-pie">
+    <label class="cam-auto"><input type="checkbox" id="camAuto" checked> Disparo automático</label>
+    <button type="button" id="camDisparar" class="cam-disparar" aria-label="Tomar foto"></button>
+  </div>
+  <div id="camResultado" class="cam-resultado oculto">
+    <div class="cam-nota"><strong id="camPuntaje"></strong> <span id="camResumen"></span></div>
+    <div id="camCalidad" class="calidad"></div>
+    <input type="text" id="camNombre" list="listaAlumnos" autocomplete="off" placeholder="Nombre del estudiante" aria-label="Nombre del estudiante">
+    <div class="fila-botones">
+      <button type="button" class="btn btn-exito" id="camGuardar">Guardar y siguiente</button>
+      <button type="button" class="btn btn-suave" id="camRepetir">Repetir</button>
+      <button type="button" class="btn btn-suave" id="camDetalle">Ver detalle</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- OpenCV.js NO se carga aquí: pesa ~10 MB (3 MB comprimidos) y compilarlo
+     en el hilo principal congela la página ("La página no responde"). Lo
+     descarga y ejecuta omr.js dentro de un Web Worker, en un hilo aparte. -->
+<script src="geometria.js"></script>
+<script src="xlsx.js"></script>
+<script src="omr.js"></script>
+<script src="almacen.js"></script>
+<script src="informe.js"></script>
+<script src="rapida.js"></script>
+<script src="camara.js"></script>
+<script src="app.js"></script>
+<script src="pwa.js"></script>
+</body>
+</html>

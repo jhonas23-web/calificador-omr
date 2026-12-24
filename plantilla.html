@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plantilla de hoja de respuestas</title>
+<style>
+  /* ---- Pantalla ---- */
+  body {
+    margin: 0;
+    background: #e9edf2;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: #1f2937;
+  }
+  .barra {
+    background: #1f2937;
+    color: #fff;
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .barra h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .barra label { font-size: 14px; }
+  .barra input {
+    width: 70px; padding: 5px 7px; border-radius: 6px;
+    border: 1px solid #4b5563; background: #111827; color: #fff;
+  }
+  .barra button {
+    padding: 7px 14px; border-radius: 6px; border: 0;
+    background: #2563eb; color: #fff; font-weight: 600; cursor: pointer;
+  }
+  .barra button:hover { background: #1d4ed8; }
+  .barra .nota { font-size: 12px; color: #9ca3af; }
+
+  .hoja {
+    background: #fff;
+    margin: 24px auto;
+    box-shadow: 0 6px 24px rgba(0,0,0,.15);
+    /* La hoja mide 190mm de ancho; el alto sale de la proporción
+       850:1100 del lienzo ideal => 190 * 1100/850 = 245.88mm.
+       Cabe con márgenes tanto en Carta (216x279) como en A4 (210x297). */
+    width: 190mm;
+    height: 245.88mm;
+  }
+  .hoja svg { display: block; width: 100%; height: 100%; }
+
+  /* ---- Impresión ---- */
+  @page { size: letter portrait; margin: 10mm; }
+  @media print {
+    body { background: #fff; }
+    .barra { display: none; }
+    .hoja { margin: 0; box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="barra">
+  <h1>Plantilla de hoja de respuestas</h1>
+  <label>Preguntas:
+    <input type="number" id="inNum" min="1" max="120" step="1">
+  </label>
+  <button id="btnRedibujar">Redibujar</button>
+  <button id="btnImprimir">Imprimir</button>
+  <span class="nota">Imprime al 100% (sin “ajustar a la página”).</span>
+</div>
+
+<div class="hoja"><svg id="svgHoja" viewBox="0 0 850 1100" xmlns="http://www.w3.org/2000/svg"></svg></div>
+
+<script src="geometria.js"></script>
+<script>
+/* =====================================================================
+   CONFIGURACIÓN DE LA PLANTILLA
+   ---------------------------------------------------------------------
+   Cambia este número para imprimir una hoja con más o menos preguntas.
+   Debe coincidir con el "Número de preguntas" configurado en la app.
+   ===================================================================== */
+const NUM_PREGUNTAS = 50;
+/* ===================================================================== */
+
+const NS = 'http://www.w3.org/2000/svg';
+
+/** Atajo para crear un elemento SVG con atributos. */
+function el(tag, attrs) {
+  const nodo = document.createElementNS(NS, tag);
+  for (const k in attrs) nodo.setAttribute(k, attrs[k]);
+  return nodo;
+}
+
+/** Texto SVG con valores por defecto cómodos. */
+function texto(x, y, contenido, attrs) {
+  const t = el('text', Object.assign({
+    x: x, y: y,
+    'font-family': 'Helvetica, Arial, sans-serif',
+    'font-size': 13,
+    fill: '#000'
+  }, attrs || {}));
+  t.textContent = contenido;
+  return t;
+}
+
+/**
+ * dibujarMarcadores — Los 4 cuadrados negros sólidos de las esquinas.
+ * OpenCV los busca en la foto para enderezar la hoja. Por eso deben ser
+ * negros puros, sólidos y sin nada alrededor que los toque.
+ */
+function dibujarMarcadores(svg) {
+  const L = GEO.MARCA_LADO;
+  Object.keys(GEO.MARCA_CENTROS).forEach(function (k) {
+    const c = GEO.MARCA_CENTROS[k];
+    svg.appendChild(el('rect', {
+      x: c.x - L / 2, y: c.y - L / 2,
+      width: L, height: L,
+      fill: '#000'
+    }));
+  });
+}
+
+/**
+ * dibujarCabecera — Título, campos Nombre/Código e instrucciones.
+ * Todo queda DENTRO del rectángulo que forman los 4 marcadores.
+ */
+function dibujarCabecera(svg, n) {
+  const C = GEO.CABECERA;
+
+  svg.appendChild(texto(C.x0, C.y0 + 16, 'HOJA DE RESPUESTAS', {
+    'font-size': 19, 'font-weight': 'bold', 'letter-spacing': 1
+  }));
+  svg.appendChild(texto(C.x1, C.y0 + 16, n + ' preguntas', {
+    'font-size': 12, fill: '#555', 'text-anchor': 'end'
+  }));
+
+  // Campo NOMBRE (ancho) y CÓDIGO (angosto), con línea para escribir.
+  const yCampo = C.y0 + 56;
+  const anchoNombre = (C.x1 - C.x0) * 0.62;
+
+  svg.appendChild(texto(C.x0, yCampo, 'NOMBRE:', { 'font-size': 12, 'font-weight': 'bold' }));
+  svg.appendChild(el('line', {
+    x1: C.x0 + 62, y1: yCampo + 3, x2: C.x0 + anchoNombre, y2: yCampo + 3,
+    stroke: '#000', 'stroke-width': 1
+  }));
+
+  svg.appendChild(texto(C.x0 + anchoNombre + 20, yCampo, 'CÓDIGO:', { 'font-size': 12, 'font-weight': 'bold' }));
+  svg.appendChild(el('line', {
+    x1: C.x0 + anchoNombre + 84, y1: yCampo + 3, x2: C.x1, y2: yCampo + 3,
+    stroke: '#000', 'stroke-width': 1
+  }));
+
+  // Instrucciones para el estudiante.
+  svg.appendChild(texto(C.x0, C.y1 - 16,
+    'Rellene COMPLETAMENTE una sola burbuja por pregunta, con lápiz o lapicero oscuro. No haga marcas fuera de las burbujas.',
+    { 'font-size': 10.5, fill: '#444' }));
+
+  // Línea divisoria entre cabecera y grilla.
+  svg.appendChild(el('line', {
+    x1: C.x0, y1: C.y1, x2: C.x1, y2: C.y1,
+    stroke: '#000', 'stroke-width': 1.2
+  }));
+}
+
+/**
+ * dibujarGrilla — Números de pregunta y burbujas A–E.
+ *
+ * Nota de diseño: las letras A–E van como ENCABEZADO de cada columna y
+ * no impresas dentro de cada burbuja. Una letra dentro de la burbuja
+ * aporta píxeles oscuros a una burbuja vacía y arruina la medición de
+ * "proporción de píxeles oscuros" que usa el detector.
+ */
+function dibujarGrilla(svg, layout) {
+  // Encabezados A B C D E, alineados exactamente sobre cada columna.
+  layout.cabecerasColumna.forEach(function (cab) {
+    cab.letras.forEach(function (l) {
+      svg.appendChild(texto(l.x, l.y, l.letra, {
+        'font-size': 11, 'font-weight': 'bold', fill: '#333', 'text-anchor': 'middle'
+      }));
+    });
+  });
+
+  layout.preguntas.forEach(function (p) {
+    // Banda gris tenue cada 5 preguntas: ayuda al ojo a no perder la fila.
+    if (Math.floor(p.fila / 5) % 2 === 1) {
+      const x0 = p.etiqueta.x - 30;
+      svg.appendChild(el('rect', {
+        x: x0,
+        y: p.burbujas[0].y - layout.dy / 2,
+        width: (p.burbujas[4].x - x0) + layout.radio + 8,
+        height: layout.dy,
+        fill: '#000', opacity: 0.035
+      }));
+    }
+
+    // Número de pregunta.
+    svg.appendChild(texto(p.etiqueta.x, p.etiqueta.y + 4, String(p.numero), {
+      'font-size': 11.5, fill: '#000', 'text-anchor': 'end'
+    }));
+
+    // Las 5 burbujas vacías.
+    p.burbujas.forEach(function (b) {
+      svg.appendChild(el('circle', {
+        cx: b.x, cy: b.y, r: b.r,
+        fill: '#fff', stroke: '#000', 'stroke-width': 1.1
+      }));
+    });
+  });
+}
+
+/** Redibuja la hoja completa para N preguntas. */
+function dibujarHoja(n) {
+  const svg = document.getElementById('svgHoja');
+  svg.innerHTML = '';
+
+  // Fondo blanco: evita que el visor/impresora deje transparencias.
+  svg.appendChild(el('rect', { x: 0, y: 0, width: GEO.ANCHO, height: GEO.ALTO, fill: '#fff' }));
+
+  const layout = GEO.calcularLayout(n);
+  dibujarMarcadores(svg);
+  dibujarCabecera(svg, n);
+  dibujarGrilla(svg, layout);
+}
+
+// --- Arranque --------------------------------------------------------
+const inNum = document.getElementById('inNum');
+inNum.value = NUM_PREGUNTAS;
+
+document.getElementById('btnRedibujar').addEventListener('click', function () {
+  const n = Math.max(1, Math.min(120, parseInt(inNum.value, 10) || NUM_PREGUNTAS));
+  inNum.value = n;
+  dibujarHoja(n);
+});
+document.getElementById('btnImprimir').addEventListener('click', function () { window.print(); });
+
+dibujarHoja(NUM_PREGUNTAS);
+</script>
+</body>
+</html>
