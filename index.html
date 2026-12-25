@@ -272,7 +272,7 @@
         La <b>cámara guiada</b> te dice cómo encuadrar y dispara sola cuando la hoja se ve bien.
       </p>
       <p class="zona-nota">
-        Con una sola foto verás el detalle para revisarla; con <b>varias a la vez</b> se califican
+        Con una sola foto verás el detalle de la hoja; con <b>varias a la vez</b> se califican
         en lote y se guardan solas, usando el nombre del archivo como nombre del estudiante.
       </p>
     </div>
@@ -282,9 +282,7 @@
     <div id="mensajeEscaneo" class="alerta oculto" role="status"></div>
 
     <div id="bloqueRevision" class="fila-botones oculto">
-      <button id="btnRapidaNulas" class="btn btn-primario" type="button"></button>
-      <button id="btnRapidaVerificar" class="btn btn-suave" type="button"></button>
-      <button id="btnIrResultados" class="btn btn-suave" type="button">Ver el ranking</button>
+      <button id="btnIrResultados" class="btn btn-primario" type="button">Ver el ranking</button>
     </div>
 
     <div id="progreso" class="progreso oculto">
@@ -319,9 +317,7 @@
     <div id="calidadFoto" class="calidad"></div>
     <div id="avisoModoRevision" class="alerta alerta-info oculto"></div>
 
-    <h3>Preguntas por revisar</h3>
-    <p class="ayuda">Si la app se equivocó en <b>cualquier otra</b> pregunta, toca la burbuja
-      correcta en la hoja de abajo o usa la columna «Corregir» de la tabla.</p>
+    <h3>Preguntas nulas o dudosas</h3>
     <div id="panelRevision" class="panel-revision"></div>
 
     <h3>Datos del estudiante</h3>
@@ -345,12 +341,9 @@
       <span><span class="pt pt-amarilla"></span> nula por doble marca</span>
       <span><span class="pt pt-amarilla-guion"></span> nula por marca poco clara</span>
       <span><span class="pt pt-guion"></span> respuesta correcta esperada</span>
-      <span><span class="pt pt-azul"></span> corregida por ti</span>
     </p>
-    <p class="ayuda">Toca una burbuja para fijar esa letra como respuesta. Tócala otra vez
-      para devolverle la decisión a la app.</p>
     <div class="overlay-wrap">
-      <canvas id="canvasOverlay" class="overlay overlay-clicable"></canvas>
+      <canvas id="canvasOverlay" class="overlay"></canvas>
     </div>
 
     <details class="plegable">
@@ -358,7 +351,7 @@
       <div class="tabla-scroll tabla-alta">
         <table class="tabla tabla-detalle">
           <thead>
-            <tr><th>#</th><th>Detectada</th><th>Correcta</th><th>Estado</th><th>Puntos</th><th>Corregir</th></tr>
+            <tr><th>#</th><th>Detectada</th><th>Correcta</th><th>Estado</th><th>Puntos</th></tr>
           </thead>
           <tbody id="tbodyDetalle"></tbody>
         </table>
@@ -390,11 +383,14 @@
 
     <div class="tarjeta">
       <div class="fila-botones">
-        <button id="btnExportarExcel" class="btn btn-primario">Informe en Excel</button>
+        <button id="btnExportarExcel" class="btn btn-primario" type="button">Excel completo</button>
+        <button id="btnExportarResumen" class="btn btn-primario" type="button">Excel resumido</button>
         <button id="btnImprimirTodas" class="btn btn-suave" type="button">Imprimir boletas</button>
         <button id="btnExportarCSV" class="btn btn-suave">CSV</button>
         <button id="btnLimpiarResultados" class="btn btn-peligro">Borrar resultados</button>
       </div>
+      <p class="ayuda"><b>Completo:</b> notas, respuestas de cada pregunta, aciertos y errores, y cursos.
+        <b>Resumido:</b> puesto, apellidos y nombres, nota y porcentaje.</p>
 
       <div class="segmentos" role="tablist">
         <button type="button" class="segmento activa" data-panel="ranking">Ranking</button>
@@ -417,7 +413,7 @@
                 <th data-orden="incorrectas">Incorrectas</th>
                 <th data-orden="blancos">En blanco</th>
                 <th data-orden="nulas">Nulas</th>
-                <th data-orden="pendientes">Por revisar</th>
+                <th data-orden="porPoco">Dudosas</th>
                 <th></th>
               </tr>
             </thead>
@@ -495,30 +491,6 @@
     <button type="button" class="btn btn-suave" id="boletaImprimir">Imprimir o PDF</button>
     <button type="button" class="btn btn-suave" id="boletaDescargar">Descargar imagen</button>
     <button type="button" class="btn btn-primario" id="boletaCompartir">Compartir</button>
-  </div>
-</dialog>
-
-<!-- Revisión rápida (rapida.js) -->
-<dialog id="rapida" class="dialogo rapida">
-  <div class="rapida-cabeza">
-    <button type="button" class="btn btn-suave" id="rapidaAtras">‹ Anterior</button>
-    <span id="rapidaCuenta"></span>
-    <button type="button" class="btn btn-suave" id="rapidaCerrar">Cerrar</button>
-  </div>
-  <div class="barra"><div id="rapidaRelleno" class="barra-relleno"></div></div>
-  <div id="rapidaFicha">
-    <p class="rapida-titulo"><b id="rapidaPregunta"></b> <span id="rapidaNombre"></span></p>
-    <div id="rapidaRecorte"></div>
-    <p id="rapidaLectura" class="rapida-lectura"></p>
-    <div id="rapidaBotones" class="rev-botones"></div>
-    <button type="button" class="btn btn-exito rapida-dejar" id="rapidaDejar">Está bien así</button>
-    <p class="ayuda solo-mouse">Teclas: <b>A–E</b> elegir · <b>Enter</b> está bien así · <b>0</b> en blanco ·
-      <b>N</b> nula · <b>←</b> anterior</p>
-  </div>
-  <div id="rapidaFin" class="rapida-fin oculto">
-    <p class="rapida-listo">✓</p>
-    <p id="rapidaFinTexto"></p>
-    <button type="button" class="btn btn-primario" id="rapidaCerrarFin">Listo</button>
   </div>
 </dialog>
 

@@ -158,22 +158,22 @@
 
   const OSCURO = '1F3864', AZUL = '2E75B6', CLARO = 'DDEBF7';
 
+  const titulo = function (t) { return { v: t, e: { negrita: true, tam: 14 } }; };
+  const nota = function (t) { return { v: t, e: { cursiva: true, tam: 9 } }; };
+  const cab = function (t) { return { v: t, e: { negrita: true, color: 'FFFFFF', fondo: OSCURO, alinear: 'center', ajustar: true, borde: true } }; };
+  // Filas alternas en celeste: con 40 alumnos el ojo se pierde de fila.
+  const celda = function (v, i, extra) {
+    const e = { borde: true };
+    if (i % 2) e.fondo = CLARO;
+    return { v: v, e: Object.assign(e, extra) };
+  };
+  const centro = { alinear: 'center' };
+
   /** Informe completo: Ranking, Respuestas, Por pregunta y Por curso. */
   function excel(ex) {
     const cfg = ex.config, N = cfg.numPreguntas;
     const lista = ranking(ex.resultados);
     const maximo = lista.length ? lista[0].r.maximo : 0;
-
-    const titulo = function (t) { return { v: t, e: { negrita: true, tam: 14 } }; };
-    const nota = function (t) { return { v: t, e: { cursiva: true, tam: 9 } }; };
-    const cab = function (t) { return { v: t, e: { negrita: true, color: 'FFFFFF', fondo: OSCURO, alinear: 'center', ajustar: true, borde: true } }; };
-    // Filas alternas en celeste: con 40 alumnos el ojo se pierde de fila.
-    const celda = function (v, i, extra) {
-      const e = { borde: true };
-      if (i % 2) e.fondo = CLARO;
-      return { v: v, e: Object.assign(e, extra) };
-    };
-    const centro = { alinear: 'center' };
 
     // --- 1. Ranking ---
     const h1 = [
@@ -285,6 +285,59 @@
     ]);
   }
 
+  /**
+   * apellidoPrimero — "Luis Alberto Soto De la Vega" -> "Soto De la Vega, Luis Alberto".
+   * Si los apellidos se escribieron por separado se usan tal cual. Si no (el
+   * nombre vino del archivo o de la lista), son las dos últimas palabras,
+   * o la última cuando solo hay dos. "de", "del", "la"… van con la siguiente.
+   */
+  function apellidoPrimero(nombre, apellidos) {
+    const n = String(nombre || '').trim().replace(/\s+/g, ' ');
+    if (/[,()]/.test(n)) return n;   // ya viene "Apellidos, Nombres", o es "(sin nombre)"
+    if (apellidos && n.length > apellidos.length && n.slice(-apellidos.length - 1) === ' ' + apellidos) {
+      return apellidos + ', ' + n.slice(0, -apellidos.length - 1);
+    }
+    const partes = [];
+    let suelta = '';
+    n.split(' ').forEach(function (p) {
+      suelta += (suelta ? ' ' : '') + p;
+      if (!/^(de|del|la|las|los|y|da|dos|van|von|san|santa)$/i.test(p)) { partes.push(suelta); suelta = ''; }
+    });
+    if (suelta) partes.push(suelta);
+    if (partes.length < 2) return n;
+    const corte = partes.length === 2 ? 1 : partes.length - 2;
+    return partes.slice(corte).join(' ') + ', ' + partes.slice(0, corte).join(' ');
+  }
+
+  /** Excel resumido: una sola hoja con puesto, apellidos y nombres, nota y porcentaje. */
+  function excelResumido(ex) {
+    const lista = ranking(ex.resultados);
+    const nombreDe = function (r) { return apellidoPrimero(r.nombre, r.apellidos); };
+    const pct = { alinear: 'center', formato: '0.0%' };
+    const filas = [
+      [titulo(ex.nombre)],
+      [nota([subtitulo(ex), 'De mayor a menor nota'].filter(Boolean).join(' · '))],
+      [],
+      ['Puesto', 'Apellidos y nombres', 'Nota (de ' + (lista.length ? lista[0].r.maximo : 0) + ')', 'Porcentaje'].map(cab)
+    ];
+    lista.forEach(function (x, i) {
+      filas.push([celda(x.puesto, i, centro), celda(nombreDe(x.r), i),
+        celda(x.r.puntaje, i, { alinear: 'center', negrita: true }), celda(x.r.porcentaje / 100, i, pct)]);
+    });
+
+    const extremo = function (texto, puntaje) {
+      const quienes = lista.filter(function (x) { return x.r.puntaje === puntaje; });
+      return [null, { v: texto + ': ' + nombreDe(quienes[0].r) + (quienes.length > 1 ? ' y ' + (quienes.length - 1) + ' más' : ''), e: { negrita: true } },
+        { v: puntaje, e: { negrita: true, alinear: 'center' } },
+        { v: quienes[0].r.porcentaje / 100, e: Object.assign({ negrita: true }, pct) }];
+    };
+    if (lista.length) {
+      const s = resumen(ex.resultados);
+      filas.push([], extremo('Nota más alta', s.alto), extremo('Nota más baja', s.bajo));
+    }
+    return XLSX.libro([{ nombre: 'Resumen', filas: filas, anchos: [9, 50, 14, 13], altos: { 0: 22, 3: 24 }, congelar: { filas: 4 } }]);
+  }
+
   /** Tabla plana (una fila por estudiante) para el CSV. */
   function tabla(ex) {
     const cab = ['Puesto', 'Nombre', 'Codigo', 'Puntaje', 'Puntaje_maximo', 'Porcentaje', 'Correctas', 'Incorrectas',
@@ -390,6 +443,7 @@
 
   global.INFORME = {
     ranking: ranking, resumen: resumen, porPregunta: porPregunta, porCurso: porCurso,
-    nulasDe: nulasDe, rangoDe: rangoDe, excel: excel, tabla: tabla, boleta: boleta
+    nulasDe: nulasDe, rangoDe: rangoDe, apellidoPrimero: apellidoPrimero,
+    excel: excel, excelResumido: excelResumido, tabla: tabla, boleta: boleta
   };
 })(window);

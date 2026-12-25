@@ -1,19 +1,15 @@
 /* =====================================================================
-   rapida.js — Revisión rápida
+   rapida.js — Recorte ampliado de una pregunta y lo que leyó la app
    ---------------------------------------------------------------------
-   Pasa una por una las preguntas dudosas de TODAS las hojas, ampliadas,
-   para decidirlas con un toque o una tecla. Con 40 exámenes es mucho más
-   rápido que abrir hoja por hoja.
-
-   Teclas:  A–E = esa letra · Enter = dejar como está · 0 = en blanco ·
-            N = nula · ← = volver a la anterior · Esc = cerrar
+   Sirve para MIRAR las preguntas nulas y dudosas; aquí no se cambia nada.
+   (El archivo conserva su nombre de cuando era la "revisión rápida": las
+   apps ya instaladas lo buscan así para poder actualizarse.)
    ===================================================================== */
 
 (function (global) {
   'use strict';
 
   const LETRAS = ['A', 'B', 'C', 'D', 'E'];
-  const $ = function (id) { return document.getElementById(id); };
 
   /**
    * recorte — Copia ampliada de una fila de burbujas, con la letra y el % de
@@ -74,132 +70,5 @@
     return r.estado === 'blanco' ? 'blanco' : 'nula';
   }
 
-  let op = null, pos = 0, hojaId = null, lienzo = null, ocupado = false;
-
-  /**
-   * abrir
-   * @param {Object} opciones
-   *   items      [{ id, numero }] en el orden en que se muestran
-   *   umbral     % desde el que una marca es válida (solo para el dibujo)
-   *   cargar     (id) => Promise<{ nombre, canvas, respuestas, posiciones }>
-   *   decidir    (id, numero, valor) => Promise
-   *   alCerrar   (decididas) => void
-   */
-  function abrir(opciones) {
-    op = opciones;
-    op.hechas = {};
-    pos = 0; hojaId = null; lienzo = null;
-    $('rapida').showModal();
-    mostrar();
-  }
-
-  function cerrar() { if ($('rapida').open) $('rapida').close(); }
-
-  function mostrar() {
-    const total = op.items.length;
-    $('rapidaRelleno').style.width = (pos / total * 100) + '%';
-    const fin = pos >= total;
-    $('rapidaFicha').classList.toggle('oculto', fin);
-    $('rapidaFin').classList.toggle('oculto', !fin);
-    $('rapidaAtras').disabled = pos === 0;
-    if (fin) {
-      const n = Object.keys(op.hechas).length;
-      $('rapidaCuenta').textContent = 'Terminado';
-      $('rapidaFinTexto').textContent = n === 1 ? '1 pregunta revisada' : n + ' preguntas revisadas';
-      $('rapidaCerrarFin').focus();
-      return;
-    }
-
-    const it = op.items[pos];
-    $('rapidaCuenta').textContent = (pos + 1) + ' de ' + total;
-    ocupado = true;
-    const listo = hojaId === it.id ? Promise.resolve() : op.cargar(it.id).then(function (h) { hojaId = it.id; lienzo = h; });
-    listo.then(function () {
-      ocupado = false;
-      if (op.items[pos] !== it) { mostrar(); return; }
-      const r = lienzo.respuestas[it.numero - 1];
-      $('rapidaNombre').textContent = lienzo.nombre;
-      $('rapidaPregunta').textContent = 'Pregunta ' + it.numero;
-      $('rapidaLectura').textContent = 'La app leyó: ' + lectura(r);
-      $('rapidaLectura').className = 'rapida-lectura' + (r.estado === 'ok' || r.estado === 'blanco' ? '' : ' rapida-nula');
-      const c = $('rapidaRecorte');
-      c.innerHTML = '';
-      c.appendChild(recorte(lienzo.canvas, lienzo.posiciones[it.numero - 1].burbujas, r.ratios, op.umbral));
-      const propia = valorDe(r), elegida = op.hechas[it.id + '|' + it.numero];
-      $('rapidaBotones').querySelectorAll('button').forEach(function (b) {
-        b.classList.toggle('sugerida', b.dataset.valor === propia);
-        b.classList.toggle('activa', b.dataset.valor === elegida);
-      });
-      // Reinicia la animación de entrada.
-      $('rapidaFicha').classList.remove('entra');
-      void $('rapidaFicha').offsetWidth;
-      $('rapidaFicha').classList.add('entra');
-    }).catch(function (e) {
-      ocupado = false;
-      console.warn('No se pudo abrir la hoja:', e);
-      op.items.splice(pos, 1);     // sin foto no se puede revisar: se salta
-      mostrar();
-    });
-  }
-
-  function decidir(valor) {
-    if (ocupado || !op || pos >= op.items.length) return;
-    const it = op.items[pos];
-    ocupado = true;
-    op.decidir(it.id, it.numero, valor).then(function () {
-      op.hechas[it.id + '|' + it.numero] = valor;
-      pos++;
-      mostrar();
-    }).catch(function (e) {
-      ocupado = false;
-      $('rapidaLectura').textContent = 'No se pudo guardar: ' + (e.message || e);
-    });
-  }
-
-  function dejarComoEsta() {
-    if (ocupado || !op || pos >= op.items.length) return;
-    decidir(valorDe(lienzo.respuestas[op.items[pos].numero - 1]));
-  }
-
-  function atras() {
-    if (ocupado || pos === 0) return;
-    pos--;
-    mostrar();
-  }
-
-  function preparar() {
-    const caja = $('rapidaBotones');
-    LETRAS.concat(['blanco', 'nula']).forEach(function (v) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.dataset.valor = v;
-      b.className = 'rev-btn' + (v.length > 1 ? ' rev-btn-texto' : '');
-      b.textContent = v === 'blanco' ? 'En blanco' : (v === 'nula' ? 'Nula' : v);
-      b.addEventListener('click', function () { decidir(v); });
-      caja.appendChild(b);
-    });
-    $('rapidaDejar').addEventListener('click', dejarComoEsta);
-    $('rapidaAtras').addEventListener('click', atras);
-    $('rapidaCerrar').addEventListener('click', cerrar);
-    $('rapidaCerrarFin').addEventListener('click', cerrar);
-    $('rapida').addEventListener('close', function () {
-      if (op) op.alCerrar(Object.keys(op.hechas).length);
-      op = null; lienzo = null; hojaId = null; ocupado = false;
-    });
-    $('rapida').addEventListener('keydown', function (e) {
-      if (e.ctrlKey || e.altKey || e.metaKey || e.repeat || !op || pos >= op.items.length) return;
-      const k = e.key.toUpperCase();
-      if (LETRAS.indexOf(k) >= 0) decidir(k);
-      else if (k === '0') decidir('blanco');
-      else if (k === 'N') decidir('nula');
-      else if (k === 'ENTER') dejarComoEsta();
-      else if (k === 'ARROWLEFT') atras();
-      else return;
-      e.preventDefault();
-    });
-  }
-
-  document.addEventListener('DOMContentLoaded', preparar);
-
-  global.RAPIDA = { abrir: abrir, recorte: recorte, lectura: lectura, valorDe: valorDe };
+  global.RECORTES = { recorte: recorte, lectura: lectura, valorDe: valorDe };
 })(window);

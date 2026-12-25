@@ -53,23 +53,27 @@ Si cambias la clave, los puntajes o la exigencia con hojas ya calificadas, la ap
 
 Consejos: buena luz, sin sombras ni flash, la hoja completa y lo más plana posible.
 
-### 3. Revisar
+### 3. Ver la hoja
 
 | Regla | Resultado |
 |---|---|
 | Dos marcas | **Nula**, 0 puntos |
-| Marca poco clara | **Nula**, 0 puntos, hasta que decidas |
-| Leída por poco | Cuenta como se leyó y queda **por comprobar** |
+| Marca poco clara | **Nula**, 0 puntos |
+| Leída por poco | Cuenta como se leyó y se señala como **dudosa** |
 
-La **revisión rápida** muestra solo esas preguntas, ampliadas. Teclas: `A`–`E`, `0` en blanco,
-`N` nula, `Enter` dejar como está, `←` volver. También puedes abrir una hoja completa con
-**Revisar** y tocar la burbuja correcta.
+**Ver hoja** abre la foto con esas preguntas ampliadas. Las respuestas **no se pueden cambiar en la
+app**; solo el nombre y el código. Si una foto salió mal, se repite y se elige *Reemplazar*.
 
 ### 4. Resultados
 
 Ranking con puestos, acierto por curso y por pregunta, avisos (demasiadas nulas, posible error en
-la clave, fotos malas), **informe en Excel** de 4 hojas, CSV y **boletas** para compartir o
+la clave, fotos malas), CSV y **boletas** para compartir o
 imprimir. A igual puntaje, va primero quien tiene más respuestas correctas.
+
+Dos formas de Excel:
+
+- **Completo**: 4 hojas con notas, respuestas de cada pregunta, resultados por pregunta y por curso.
+- **Resumido**: puesto, apellidos y nombres, nota y porcentaje, más la nota más alta y la más baja.
 
 En el detalle de respuestas: `-` en blanco, `X` doble marca, `?` marca poco clara.
 
@@ -133,7 +137,7 @@ por otra. La cámara guiada se probó con vídeo simulado, no con todos los mode
 | `omr-externa.js` | Búsqueda del marco y la grilla en hojas pre-impresas. |
 | `lectura.js` | Medición de la tinta y calidad de la foto (común a los dos formatos). |
 | `geometria.js`, `plantilla.html` | Posición de las burbujas y plantilla imprimible. |
-| `camara.js`, `rapida.js` | Cámara guiada y revisión rápida. |
+| `camara.js`, `rapida.js` | Cámara guiada y recorte ampliado de cada pregunta. |
 | `almacen.js` | Fotos guardadas en el navegador (IndexedDB). |
 | `informe.js`, `xlsx.js` | Estadísticas, boletas y archivos de Excel. |
 | `sw.js`, `pwa.js`, `manifest.webmanifest`, `iconos/` | Instalación, uso sin internet y actualizaciones. |

@@ -5,8 +5,8 @@
      - Varios exámenes, cada uno con su clave, sus puntajes y sus resultados.
      - Subida de fotos (una, en lote, o con la cámara guiada).
      - Cálculo del puntaje con puntajes variables por rango.
-     - Revisión manual: el docente puede decidir las preguntas dudosas
-       y corregir cualquier lectura de la app.
+     - Vista de cada hoja con las preguntas nulas y dudosas ampliadas. Las
+       respuestas de los estudiantes NO se pueden cambiar desde la app.
      - Ranking, estadísticas, exportación y copias de seguridad.
 
    La detección vive en omr.js; la geometría de la hoja en geometria.js; las
@@ -51,7 +51,7 @@
     //   registroId   = null si es nueva; el id del registro si se está
     //                  re-revisando una hoja ya guardada.
     escaneoActual: null,
-    ultimosIds: [],        // hojas del último lote (para la revisión rápida)
+    ultimosIds: [],        // hojas del último lote
     cvListo: false,        // ¿ya cargó OpenCV dentro del worker?
     procesando: false,     // hay una foto o un lote en curso
     orden: { campo: 'puesto', asc: true },
@@ -246,7 +246,8 @@
         fecha: String(r.fecha || ''), respuestas: Array.isArray(r.respuestas) ? r.respuestas.map(String) : [],
         numPreguntas: num(r.numPreguntas), puntaje: num(r.puntaje), maximo: num(r.maximo), porcentaje: num(r.porcentaje),
         correctas: num(r.correctas), incorrectas: num(r.incorrectas), blancos: num(r.blancos),
-        anuladas: num(r.anuladas), dudosas: num(r.dudosas), corregidas: num(r.corregidas)
+        anuladas: num(r.anuladas), dudosas: num(r.dudosas), corregidas: num(r.corregidas), porPoco: num(r.porPoco),
+        apellidos: String(r.apellidos || '')
       });
     });
   }
@@ -1303,63 +1304,9 @@
     if (tipo === 'trabajando') $('listaLote').scrollTop = li.offsetTop - $('listaLote').offsetTop - 80;
   }
 
-  /* ---- Revisión rápida (rapida.js) ---- */
-
-  /** Preguntas pendientes de los registros dados: 'n' = nulas, 'v' = por verificar. */
-  function pendientesDe(regs, tipo) {
-    const lista = [];
-    regs.forEach(function (r) {
-      if (!r.pendientes || !ALMACEN.tiene(r.id)) return;
-      r.pendientes[tipo].forEach(function (q) { lista.push({ id: r.id, numero: q }); });
-    });
-    return lista;
-  }
-
-  function registrosDelLote() { return estado.ultimosIds.map(buscarRegistro).filter(Boolean); }
-
-  /** Botones que aparecen al terminar un lote. */
+  /** Botón que aparece al terminar un lote. */
   function renderBloqueRevision() {
-    const regs = registrosDelLote();
-    $('bloqueRevision').classList.toggle('oculto', !regs.length);
-    pintarBotonesRapida($('btnRapidaNulas'), $('btnRapidaVerificar'), regs);
-  }
-
-  function pintarBotonesRapida(bNulas, bVerificar, regs) {
-    const n = pendientesDe(regs, 'n').length, v = pendientesDe(regs, 'v').length;
-    bNulas.classList.toggle('oculto', !n);
-    bVerificar.classList.toggle('oculto', !v);
-    bNulas.textContent = 'Revisar ' + plural(n, 'nula', 'nulas');
-    bVerificar.textContent = 'Comprobar ' + plural(v, 'lectura dudosa', 'lecturas dudosas');
-  }
-
-  function revisionRapida(regs, tipo) {
-    const items = pendientesDe(regs, tipo);
-    if (!items.length) return;
-    let abierta = null;    // hoja que se está mostrando
-    RAPIDA.abrir({
-      items: items,
-      umbral: estado.config.umbral,
-      cargar: function (id) {
-        return ALMACEN.leer(id).then(function (hoja) {
-          return canvasDeBlob(hoja.imagen).then(function (canvas) {
-            abierta = hoja;
-            return { nombre: buscarRegistro(id).nombre, canvas: canvas, respuestas: hoja.respuestas, posiciones: hoja.posiciones };
-          });
-        });
-      },
-      decidir: function (id, numero, valor) {
-        abierta.correcciones[numero] = valor;
-        const reg = buscarRegistro(id);
-        volcarEnRegistro(reg, reg.nombre, reg.codigo, calificar(abierta.respuestas, abierta.correcciones));
-        guardarExamen();
-        return ALMACEN.guardar(abierta);
-      },
-      alCerrar: function (n) {
-        renderResultados();
-        renderBloqueRevision();
-        if (n) avisar(plural(n, 'pregunta revisada', 'preguntas revisadas') + '. Los puntajes ya están al día.');
-      }
-    });
+    $('bloqueRevision').classList.toggle('oculto', !estado.ultimosIds.some(buscarRegistro));
   }
 
   /* ---- Cámara guiada (camara.js) ---- */
@@ -1388,6 +1335,7 @@
       guardar: function () {
         const nombre = persona.camara.leer();
         if (!nombre) return false;
+        estado.escaneoActual.apellidos = persona.camara.apellidos();
         return guardarNueva(nombre, '').then(function (guardado) {
           if (guardado) { guardadas++; avisar('Resultado de ' + guardado + ' guardado. Pon la hoja siguiente.', { ms: 2500 }); }
           return !!guardado;
@@ -1422,9 +1370,9 @@
    *
    *   - Solo suma puntos si la respuesta detectada coincide con la clave.
    *   - En blanco y nula valen 0, pero se distinguen entre sí y de un error.
-   *   - `pendiente` dice qué falta que mire el docente:
-   *       'nula'      la app la anuló; mientras no decida, vale 0.
-   *       'verificar' la app la leyó, pero por poco. Cuenta como se leyó.
+   *   - `dudosa`: la app la leyó, pero por poco. Cuenta como se leyó.
+   *   - `correcciones` son decisiones a mano de versiones anteriores de la
+   *     app, que se respetan. Hoy las respuestas ya no se cambian aquí.
    */
   function calificar(respuestas, correcciones) {
     correcciones = correcciones || {};
@@ -1435,7 +1383,6 @@
       const correcta = estado.config.clave[r.numero - 1];
       const vale = puntosDePregunta(r.numero);
       const acerto = r.estado === 'ok' && r.indice === correcta;
-      const autoNula = auto.estado === 'dudosa' || auto.estado === 'anulada';
 
       return {
         numero: r.numero,
@@ -1444,10 +1391,8 @@
         indiceDetectada: r.indice,
         indiceCorrecta: correcta,
         estado: r.estado,          // 'ok' | 'blanco' | 'dudosa' | 'anulada'
-        manual: !!corr,
-        correccion: corr,
-        cambiada: !!corr && corr !== RAPIDA.valorDe(auto),   // el docente contradijo a la app
-        pendiente: corr ? null : (autoNula ? 'nula' : (auto.confianza === 'baja' ? 'verificar' : null)),
+        cambiada: !!corr && corr !== RECORTES.valorDe(auto),   // corregida a mano en una versión anterior
+        dudosa: !corr && auto.confianza === 'baja' && auto.estado !== 'dudosa' && auto.estado !== 'anulada',
         acerto: acerto,
         puntos: acerto ? vale : 0,
         vale: vale,
@@ -1457,9 +1402,6 @@
     });
 
     const cuantas = function (f) { return detalle.filter(f).length; };
-    const numeros = function (t) {
-      return detalle.filter(function (d) { return d.pendiente === t; }).map(function (d) { return d.numero; });
-    };
     const obtenido = redondear(detalle.reduce(function (s, d) { return s + d.puntos; }, 0));
     const maximo = validarRangos().maximo;
     const dobles = cuantas(function (d) { return d.estado === 'anulada'; });
@@ -1477,12 +1419,12 @@
       dudosas: dudosas,      // por marca poco clara
       nulas: dobles + dudosas,
       corregidas: cuantas(function (d) { return d.cambiada; }),
-      pendientes: { n: numeros('nula'), v: numeros('verificar') }
+      porPoco: cuantas(function (d) { return d.dudosa; })
     };
   }
 
   /**
-   * aplicarCorreccion — La decisión del docente manda sobre la de la app.
+   * aplicarCorreccion — Una corrección antigua manda sobre la lectura.
    *   'A'..'E' -> esa letra cuenta como respuesta clara.
    *   'blanco' -> como si no hubiera marcado nada.
    *   'nula'   -> anulada (vale 0). Si la app ya la tenía como nula, se
@@ -1581,114 +1523,68 @@
     }
   }
 
-  /**
-   * corregir — El docente fija (o quita, con valor null) la respuesta de
-   * una pregunta. Se recalcula el puntaje al momento.
-   */
-  function corregir(numero, valor) {
-    const e = estado.escaneoActual;
-    if (!e) return;
-    if (valor) e.correcciones[numero] = valor;
-    else delete e.correcciones[numero];
-    e.calificacion = calificar(e.respuestas, e.correcciones);
-    refrescarResultado();
-  }
-
-  /** Los botones cambian de sentido al re-revisar una hoja ya guardada. */
+  /** En una hoja ya guardada solo se pueden cambiar el nombre y el código. */
   function renderBotonesRevision() {
     const e = estado.escaneoActual;
     const guardada = !!e.registroId;
-    $('btnGuardarResultado').textContent = guardada ? 'Guardar cambios' : 'Guardar resultado';
-    $('btnDescartar').textContent = guardada ? 'Cerrar sin cambios' : 'Descartar esta hoja';
+    $('btnGuardarResultado').textContent = guardada ? 'Guardar nombre' : 'Guardar resultado';
+    $('btnDescartar').textContent = guardada ? 'Cerrar' : 'Descartar esta hoja';
     $('avisoModoRevision').classList.toggle('oculto', !guardada);
     $('avisoModoRevision').textContent = guardada
-      ? 'Estás revisando una hoja ya guardada: los cambios actualizan su fila en Resultados (foto: ' + e.archivo + ').' : '';
+      ? 'Estás viendo una hoja ya guardada (foto: ' + e.archivo + '). Las respuestas no se pueden cambiar; solo el nombre y el código.' : '';
   }
 
   /**
-   * renderPanelRevision — Una ficha por cada pregunta que el docente debería
-   * mirar (y por las que ya tocó), con la fila AMPLIADA de la foto y botones
-   * para decidir. Es mucho más rápido que buscar la fila en la hoja completa.
+   * renderPanelRevision — Una ficha por cada pregunta nula o dudosa, con la
+   * fila AMPLIADA de la foto, para ver por qué se contó así. Solo se miran:
+   * las respuestas no se cambian en la app.
    */
   function renderPanelRevision() {
     const panel = $('panelRevision');
     const e = estado.escaneoActual;
     panel.innerHTML = '';
 
-    const auto = function (d) { return e.respuestas[d.numero - 1]; };
-    const esNula = function (d) { return auto(d).estado === 'dudosa' || auto(d).estado === 'anulada'; };
-    const nulas = e.calificacion.detalle.filter(esNula);
-    const otras = e.calificacion.detalle.filter(function (d) {
-      return !esNula(d) && (auto(d).confianza === 'baja' || d.manual);
-    });
+    const detalle = e.calificacion.detalle;
+    const esNula = function (d) { return d.estado === 'dudosa' || d.estado === 'anulada'; };
+    const nulas = detalle.filter(esNula);
+    const otras = detalle.filter(function (d) { return !esNula(d) && d.dudosa; });
 
     if (!nulas.length && !otras.length) {
-      panel.appendChild(el('p', 'panel-vacio', '✓ La app leyó todas las preguntas con claridad. No hay nada pendiente.'));
+      panel.appendChild(el('p', 'panel-vacio', '✓ La app leyó todas las preguntas con claridad.'));
       return;
     }
 
-    const grupo = function (lista, titulo, listo, extra) {
+    const grupo = function (lista, titulo) {
       if (!lista.length) return;
-      const faltan = lista.filter(function (d) { return d.pendiente; }).length;
-      const cab = el('div', 'panel-resumen' + (faltan ? '' : ' panel-listo'));
-      cab.appendChild(el('span', '', faltan ? titulo(faltan) : '✓ ' + listo));
-      if (faltan && extra) cab.appendChild(extra);
-      panel.appendChild(cab);
+      panel.appendChild(el('div', 'panel-resumen', titulo));
       const grid = el('div', 'revision-grid');
       lista.forEach(function (d) { grid.appendChild(fichaRevision(d)); });
       panel.appendChild(grid);
     };
-
-    grupo(nulas, function (n) {
-      return plural(n, 'pregunta anulada. Mientras no decidas, vale', 'preguntas anuladas. Mientras no decidas, valen') + ' 0 puntos.';
-    }, 'Nulas revisadas.');
-    grupo(otras, function (n) {
-      return plural(n, 'lectura dudosa', 'lecturas dudosas') + '. La app las leyó, pero conviene comprobarlas.';
-    }, 'Lecturas comprobadas.', boton('Todas están bien', 'btn-suave btn-mini', function () {
-      otras.forEach(function (d) { if (d.pendiente) e.correcciones[d.numero] = RAPIDA.valorDe(auto(d)); });
-      e.calificacion = calificar(e.respuestas, e.correcciones);
-      refrescarResultado();
-    }));
+    grupo(nulas, plural(nulas.length, 'pregunta nula: vale', 'preguntas nulas: valen') + ' 0 puntos.');
+    grupo(otras, plural(otras.length, 'lectura dudosa', 'lecturas dudosas') + '. La app las leyó, pero por poco.');
   }
 
   function fichaRevision(d) {
     const e = estado.escaneoActual;
     const pos = e.posiciones[d.numero - 1];
     const auto = e.respuestas[d.numero - 1];
-    const propia = RAPIDA.valorDe(auto);
 
-    const ficha = el('div', 'rev-item' + (d.manual ? ' rev-decidida' : (d.pendiente === 'verificar' ? ' rev-verificar' : '')));
+    const ficha = el('div', 'rev-item' + (d.dudosa ? ' rev-verificar' : ''));
     const titulo = el('div', 'rev-titulo');
     titulo.appendChild(el('b', '', 'Pregunta ' + d.numero));
-    // Siempre lo que leyó la app, aunque el docente ya lo haya corregido.
-    titulo.appendChild(el('span', '', ' · leyó: ' + RAPIDA.lectura(auto)));
+    titulo.appendChild(el('span', '', ' · leyó: ' + RECORTES.lectura(auto)));
     ficha.appendChild(titulo);
 
     if (pos && pos.burbujas && pos.burbujas.length) {
-      ficha.appendChild(RAPIDA.recorte(e.warpedCanvas, pos.burbujas, auto.ratios, estado.config.umbral));
+      ficha.appendChild(RECORTES.recorte(e.warpedCanvas, pos.burbujas, auto.ratios, estado.config.umbral));
     }
 
-    const botones = el('div', 'rev-botones');
-    LETRAS.concat(['blanco', 'nula']).forEach(function (op) {
-      const nombre = op === 'blanco' ? 'En blanco' : (op === 'nula' ? 'Nula' : op);
-      const b = el('button', 'rev-btn' + (op.length > 1 ? ' rev-btn-texto' : '') +
-        (d.correccion === op ? ' activa' : '') + (!d.manual && op === propia ? ' sugerida' : ''), nombre);
-      b.type = 'button';
-      b.title = d.correccion === op ? 'Quitar mi decisión' : 'Contar como ' + nombre;
-      b.addEventListener('click', function () { corregir(d.numero, d.correccion === op ? null : op); });
-      botones.appendChild(b);
-    });
-    ficha.appendChild(botones);
-
-    let pie;
-    if (!d.manual) {
-      pie = d.pendiente === 'nula' ? 'Sin decidir: cuenta como nula.' : 'Cuenta como se leyó. Tócala para confirmarla.';
-    } else {
-      pie = 'Tu decisión: ' + (d.estado === 'ok'
-        ? d.detectada + (d.acerto ? ' — correcta, +' + d.vale : ' — incorrecta')
-        : (d.estado === 'blanco' ? 'en blanco' : 'nula'));
-      if (d.correcta) pie += '  (clave: ' + d.correcta + ')';
-    }
+    let pie = 'Cuenta como ' + (d.estado === 'ok'
+      ? d.detectada + (d.acerto ? ': correcta, +' + d.vale : ': incorrecta')
+      : (d.estado === 'blanco' ? 'en blanco' : 'nula'));
+    if (d.correcta) pie += ' (clave: ' + d.correcta + ')';
+    if (d.cambiada) pie += ' ✎ corregida antes a mano';
     ficha.appendChild(el('div', 'rev-pie', pie));
     return ficha;
   }
@@ -1789,7 +1685,7 @@
         circulo(ctx, p.burbujas[d.candidatos[0]], '#eab308', 3, true, 3);
       }
 
-      // Punto azul a la derecha de la fila: "esto lo cambiaste tú".
+      // Punto azul a la derecha de la fila: corregida a mano (versión anterior).
       if (d.cambiada) {
         ctx.beginPath();
         ctx.fillStyle = '#2563eb';
@@ -1797,40 +1693,6 @@
         ctx.fill();
       }
     });
-  }
-
-  /**
-   * burbujaEn — ¿Qué burbuja hay bajo el clic? Traduce las coordenadas
-   * de pantalla a las del lienzo (que se muestra escalado).
-   */
-  function burbujaEn(ev) {
-    const canvas = $('canvasOverlay');
-    const rect = canvas.getBoundingClientRect();
-    const x = (ev.clientX - rect.left) * canvas.width / rect.width;
-    const y = (ev.clientY - rect.top) * canvas.height / rect.height;
-
-    let mejor = null;
-    let mejorD = Infinity;
-    estado.escaneoActual.posiciones.forEach(function (p, i) {
-      (p.burbujas || []).forEach(function (b, j) {
-        const dist = Math.hypot(b.x - x, b.y - y);
-        if (dist < b.r * 1.5 && dist < mejorD) {
-          mejorD = dist;
-          mejor = { numero: i + 1, indice: j };
-        }
-      });
-    });
-    return mejor;
-  }
-
-  /** Clic en una burbuja: fija esa letra; otro clic devuelve el control a la app. */
-  function onClicOverlay(ev) {
-    if (!estado.escaneoActual) return;
-    const hit = burbujaEn(ev);
-    if (!hit) return;
-    const letra = LETRAS[hit.indice];
-    const actual = estado.escaneoActual.correcciones[hit.numero];
-    corregir(hit.numero, actual === letra ? null : letra);
   }
 
   /**
@@ -1863,7 +1725,7 @@
 
     estado.escaneoActual.calificacion.detalle.forEach(function (d) {
       const tr = document.createElement('tr');
-      tr.className = d.estado !== 'ok' || d.pendiente ? 'fila-revisar' : (d.acerto ? 'fila-ok' : 'fila-mal');
+      tr.className = d.estado !== 'ok' || d.dudosa ? 'fila-revisar' : (d.acerto ? 'fila-ok' : 'fila-mal');
 
       let detectada = d.detectada || '—';
       if (d.estado === 'anulada') {
@@ -1876,11 +1738,11 @@
 
       let etiquetaEstado;
       if (d.estado === 'ok') etiquetaEstado = d.acerto ? 'Correcta' : 'Incorrecta';
-      else if (d.manual && d.estado === 'anulada') etiquetaEstado = 'NULA';
+      else if (d.cambiada && d.estado === 'anulada') etiquetaEstado = 'NULA';
       else etiquetaEstado = TEXTO_ESTADO[d.estado];
-      if (d.pendiente === 'verificar') etiquetaEstado += ' · por comprobar';
-      if (d.manual) {
-        if (d.cambiada) etiquetaEstado += ' ✎';
+      if (d.dudosa) etiquetaEstado += ' · lectura dudosa';
+      if (d.cambiada) {
+        etiquetaEstado += ' ✎';
         if (d.estado === 'anulada' && !d.candidatos.length) detectada = '—';
       }
 
@@ -1897,27 +1759,8 @@
         tr.appendChild(td);
       });
 
-      tr.appendChild(celdaCorregir(d));
       tbody.appendChild(tr);
     });
-  }
-
-  /** Desplegable para forzar la respuesta de una pregunta. */
-  function celdaCorregir(d) {
-    const td = document.createElement('td');
-    const sel = document.createElement('select');
-    sel.className = 'sel-corregir' + (d.manual ? ' sel-manual' : '');
-    [['', 'Automático'], ['A', 'A'], ['B', 'B'], ['C', 'C'], ['D', 'D'], ['E', 'E'],
-     ['blanco', 'En blanco'], ['nula', 'Nula']].forEach(function (o) {
-      const op = document.createElement('option');
-      op.value = o[0];
-      op.textContent = o[1];
-      sel.appendChild(op);
-    });
-    sel.value = d.correccion || '';
-    sel.addEventListener('change', function () { corregir(d.numero, sel.value || null); });
-    td.appendChild(sel);
-    return td;
   }
 
   /* ===================================================================
@@ -1952,7 +1795,7 @@
       return d.estado === 'ok' ? d.detectada : { blanco: '-', anulada: 'X', dudosa: '?' }[d.estado];
     });
     reg.puntaje = c.obtenido;
-    ['maximo', 'porcentaje', 'correctas', 'incorrectas', 'blancos', 'anuladas', 'dudosas', 'corregidas', 'pendientes']
+    ['maximo', 'porcentaje', 'correctas', 'incorrectas', 'blancos', 'anuladas', 'dudosas', 'corregidas', 'porPoco']
       .forEach(function (k) { reg[k] = c[k]; });
   }
 
@@ -2007,6 +1850,10 @@
         }
         return campos.map(function (c) { return c.inp.value.trim().replace(/\s+/g, ' '); }).filter(Boolean).join(' ');
       },
+      /** Los dos apellidos, si se escribieron por separado. */
+      apellidos: function () {
+        return elegir.value ? '' : [campos[2], campos[3]].map(function (c) { return c.inp.value.trim().replace(/\s+/g, ' '); }).join(' ');
+      },
       copiarDe: function (otro) {
         elegir.value = otro.elegido();
         alElegir();
@@ -2048,6 +1895,8 @@
       if (!modo) return false;
       const previo = modo === 'reemplazar' ? registroConNombre(persona.nombre) : null;
       const reg = guardarRegistro(persona.nombre, codigo || persona.codigo, e.calificacion, previo, e.archivo, e.calidad);
+      reg.apellidos = e.apellidos || '';   // para ordenar por apellido en el Excel resumido
+      guardarExamen();
       if (estado.ultimosIds.indexOf(reg.id) < 0) estado.ultimosIds.push(reg.id);
       estado.escaneoActual = null;
       $('tarjetaResultado').classList.add('oculto');
@@ -2059,24 +1908,22 @@
     });
   }
 
-  /** Botón "Guardar" de la tarjeta: hoja nueva, o cambios en una ya guardada. */
+  /** Botón "Guardar" de la tarjeta: hoja nueva, o el nombre de una ya guardada. */
   function guardarResultadoActual() {
     const e = estado.escaneoActual;
     if (!e) return;
 
     if (e.registroId) {
       const reg = buscarRegistro(e.registroId);
-      if (reg) volcarEnRegistro(reg, $('inNombre').value, $('inCodigo').value, e.calificacion);
+      if (reg) {
+        reg.nombre = $('inNombre').value.trim() || '(sin nombre)';
+        reg.codigo = $('inCodigo').value.trim();
+      }
       guardarExamen();
-      ALMACEN.leer(e.registroId).then(function (hoja) {
-        if (!hoja) return undefined;
-        hoja.correcciones = Object.assign({}, e.correcciones);
-        return ALMACEN.guardar(hoja);
-      }).catch(function (x) { avisar('No se guardaron las correcciones de la foto: ' + x.message, { tipo: 'error' }); });
       cerrarHoja();
       renderResultados();
       irAVista('resultados');
-      avisar('Cambios guardados.');
+      avisar('Nombre guardado.');
       return;
     }
 
@@ -2150,15 +1997,14 @@
     };
     const regs = estado.resultados;
 
-    const bN = boton('', 'btn-primario', function () { revisionRapida(estado.resultados, 'n'); });
-    const bV = boton('', 'btn-suave', function () { revisionRapida(estado.resultados, 'v'); });
-    pintarBotonesRapida(bN, bV, regs);
-    if (pendientesDe(regs, 'n').length || pendientesDe(regs, 'v').length) {
-      poner('info', 'Hay preguntas que conviene mirar antes de publicar las notas.', [bN, bV]);
-    }
-
     const preguntas = regs.reduce(function (t, r) { return t + r.respuestas.length; }, 0);
     const nulas = regs.reduce(function (t, r) { return t + INFORME.nulasDe(r); }, 0);
+    const porPoco = regs.reduce(function (t, r) { return t + dudosasDe(r); }, 0);
+    if (nulas || porPoco) {
+      poner('info', 'Hay ' + [nulas && plural(nulas, 'pregunta nula', 'preguntas nulas'),
+        porPoco && plural(porPoco, 'lectura dudosa', 'lecturas dudosas')].filter(Boolean).join(' y ') +
+        '. Toca «Ver hoja» en cada estudiante para mirarlas en la foto.');
+    }
     if (preguntas && nulas / preguntas > 0.08) {
       poner('aviso', 'El ' + Math.round(nulas / preguntas * 100) + ' % de las respuestas están anuladas, que es mucho. ' +
         (estado.config.umbral > NIVELES.normal.umbral ? 'La exigencia está por encima de la normal: prueba a bajarla en Configuración.'
@@ -2216,10 +2062,8 @@
       tr.appendChild(el('td', '', r.blancos));
       tr.appendChild(el('td', INFORME.nulasDe(r) ? 'celda-alerta' : '', INFORME.nulasDe(r)));
 
-      const pend = pendientesFila(r), foto = ALMACEN.tiene(r.id);
-      const tdP = el('td');
-      if (pend) tdP.appendChild(el('span', 'etiqueta', pend));
-      else if (foto) tdP.appendChild(el('span', 'etiqueta etiqueta-ok', '✓'));
+      const foto = ALMACEN.tiene(r.id), tdP = el('td');
+      if (dudosasDe(r)) tdP.appendChild(el('span', 'etiqueta', dudosasDe(r)));
       if (r.calidad && r.calidad.nivel !== 'buena') {
         const q = el('span', 'etiqueta etiqueta-' + r.calidad.nivel, 'foto ' + r.calidad.nivel);
         q.title = (r.calidad.consejos || []).join(' ');
@@ -2228,7 +2072,7 @@
       tr.appendChild(tdP);
 
       const td = el('td', 'celda-acciones');
-      if (foto) td.appendChild(boton('Revisar', 'btn-suave', function () { abrirHojaGuardada(r.id); }, 'Ver la foto y corregir preguntas'));
+      if (foto) td.appendChild(boton('Ver hoja', 'btn-suave', function () { abrirHojaGuardada(r.id); }, 'Ver la foto y cómo se leyó cada pregunta'));
       td.appendChild(boton('Boleta', 'btn-suave', function () { mostrarBoleta(r); }, 'Resultado para entregar al estudiante'));
       td.appendChild(boton('Quitar', 'btn-peligro', function () { quitarRegistro(r); }));
       tr.appendChild(td);
@@ -2247,7 +2091,8 @@
     $('listaFaltan').textContent = faltan.map(function (a) { return a.nombre; }).join(' · ');
   }
 
-  function pendientesFila(r) { return r.pendientes ? r.pendientes.n.length + r.pendientes.v.length : 0; }
+  /** Lecturas dudosas de una hoja (los resultados antiguos las guardaban como lista). */
+  function dudosasDe(r) { return r.porPoco || (r.pendientes && r.pendientes.v ? r.pendientes.v.length : 0); }
 
   /** Quita un resultado, con unos segundos para arrepentirse. */
   function quitarRegistro(r) {
@@ -2305,7 +2150,7 @@
     const valor = function (x) {
       if (campo === 'nombre' || campo === 'codigo') return x.r[campo].toLowerCase();
       if (campo === 'nulas') return INFORME.nulasDe(x.r);
-      if (campo === 'pendientes') return pendientesFila(x.r);
+      if (campo === 'porPoco') return dudosasDe(x.r);
       return x.r[campo];
     };
     filas.sort(function (a, b) {
@@ -2432,8 +2277,14 @@
 
   function exportarExcel() {
     if (!listoParaInforme()) return;
-    entregarArchivo(INFORME.excel(examenActual()), nombreArchivo('Resultados.xlsx'));
-    avisar('Informe creado: ranking, respuestas, preguntas y cursos.');
+    entregarArchivo(INFORME.excel(examenActual()), nombreArchivo('Resultados completos.xlsx'));
+    avisar('Excel completo creado: ranking, respuestas, preguntas y cursos.');
+  }
+
+  function exportarResumen() {
+    if (!listoParaInforme()) return;
+    entregarArchivo(INFORME.excelResumido(examenActual()), nombreArchivo('Resumen de notas.xlsx'));
+    avisar('Excel resumido creado: puesto, apellidos y nombres, nota y porcentaje.');
   }
 
   /** Texto plano para otras herramientas (Google Sheets, R…). Lleva BOM para los acentos. */
@@ -2790,6 +2641,7 @@
     $('formNombre').addEventListener('submit', function (e) {
       const nombre = persona.dialogo.leer();
       if (!nombre) { e.preventDefault(); return; }
+      estado.escaneoActual.apellidos = persona.dialogo.apellidos();
       $('inNombre').value = nombre;
       guardarResultadoActual();
     });
@@ -2806,20 +2658,13 @@
       if (!$('inCodigo').value) $('inCodigo').value = a.codigo;
     });
 
-    $('canvasOverlay').addEventListener('click', onClicOverlay);
-    // Cursor de mano solo sobre una burbuja, para que se note que es clicable.
-    $('canvasOverlay').addEventListener('mousemove', function (ev) {
-      if (estado.escaneoActual) this.style.cursor = burbujaEn(ev) ? 'pointer' : 'default';
-    });
-
-    $('btnRapidaNulas').addEventListener('click', function () { revisionRapida(registrosDelLote(), 'n'); });
-    $('btnRapidaVerificar').addEventListener('click', function () { revisionRapida(registrosDelLote(), 'v'); });
     $('btnIrResultados').addEventListener('click', function () { irAVista('resultados'); });
   }
 
   function cablearResultados() {
     $('btnIrEscanear').addEventListener('click', function () { irAVista('escanear'); });
     $('btnExportarExcel').addEventListener('click', exportarExcel);
+    $('btnExportarResumen').addEventListener('click', exportarResumen);
     $('btnExportarCSV').addEventListener('click', exportarCSV);
     $('btnImprimirTodas').addEventListener('click', function () {
       if (!listoParaInforme()) return;
