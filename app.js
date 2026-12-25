@@ -117,7 +117,13 @@
     if (op.accion) {
       caja.appendChild(boton(op.accion, 'btn-aviso', function () { cerrar(true); op.alAccion(); }));
     }
-    $('avisos').appendChild(caja);
+    const zona = $('avisos');
+    zona.appendChild(caja);
+    // Por encima de todo, también de la cámara a pantalla completa.
+    if (zona.showPopover) {
+      if (zona.matches(':popover-open')) zona.hidePopover();
+      zona.showPopover();
+    }
     setTimeout(cerrar, op.ms || (op.accion ? 8000 : 4000));
     return { cerrar: cerrar };
   }
@@ -1102,8 +1108,11 @@
         }
         tomarEscaneo(salida, file.name);
         mensajeEscaneo('');
-        const p = deCamara ? { nombre: '', codigo: '' } : personaDeArchivo(file.name);
+        const sinNombre = deCamara || nombreDeTelefono(file.name);
+        const p = sinNombre ? { nombre: '', codigo: '' } : personaDeArchivo(file.name);
+        estado.escaneoActual.sinNombre = sinNombre;
         mostrarResultado(p.nombre, p.codigo);
+        if (sinNombre) { persona.dialogo.preparar(); preguntarDeQuien(); }
       })
       .catch(function (e) { mensajeEscaneo('Error al procesar: ' + (e.message || e), 'error'); })
       .finally(function () {
@@ -1374,18 +1383,23 @@
         $('camResumen').textContent = plural(c.correctas, 'correcta', 'correctas') + ' · ' + plural(c.nulas, 'nula', 'nulas') +
           ' · ' + c.blancos + ' en blanco';
         pintarCalidad($('camCalidad'), estado.escaneoActual.calidad);
-        $('camNombre').value = '';
+        persona.camara.preparar();
       },
       guardar: function () {
-        return guardarNueva($('camNombre').value, '').then(function (ok) {
-          if (ok) { guardadas++; avisar('Guardada. Pon la hoja siguiente.', { ms: 2000 }); }
-          return ok;
+        const nombre = persona.camara.leer();
+        if (!nombre) return false;
+        return guardarNueva(nombre, '').then(function (guardado) {
+          if (guardado) { guardadas++; avisar('Resultado de ' + guardado + ' guardado. Pon la hoja siguiente.', { ms: 2500 }); }
+          return !!guardado;
         });
       },
       detalle: function () {
         irAVista('escanear');
         mensajeEscaneo('');
-        mostrarResultado($('camNombre').value, '');
+        estado.escaneoActual.sinNombre = true;
+        persona.dialogo.preparar();
+        persona.dialogo.copiarDe(persona.camara);   // lo que ya se hubiera escrito
+        mostrarResultado('', '');
       },
       alCerrar: function () {
         if (guardadas) { renderResultados(); renderBloqueRevision(); }
@@ -1501,6 +1515,9 @@
     // Proponemos el nombre del archivo; el docente lo corrige leyendo el recorte.
     $('inNombre').value = nombreSugerido || '';
     $('inCodigo').value = codigo || '';
+    $('inNombre').readOnly = !!estado.escaneoActual.sinNombre;
+    $('inNombre').placeholder = $('inNombre').readOnly ? 'Toca aquí para escribir el nombre' : 'Nombre del estudiante';
+    $('inNombre').setCustomValidity('');
 
     dibujarRecorteCabecera();
     renderBotonesRevision();
@@ -1939,7 +1956,90 @@
       .forEach(function (k) { reg[k] = c[k]; });
   }
 
-  /** Guarda la hoja recién leída. Promesa: false si el docente canceló. */
+  const persona = { camara: null, dialogo: null };   // casillas de la cámara guiada y de la ventana
+
+  /**
+   * camposPersona — Las casillas de "¿De quién es este resultado?".
+   * Obligatorios: primer nombre y los dos apellidos. Si el examen tiene lista
+   * de estudiantes, también se puede elegir de ahí en vez de escribir.
+   */
+  function camposPersona(caja) {
+    const elegir = document.createElement('select');
+    const etqLista = el('label', 'persona-lista');
+    etqLista.appendChild(el('span', '', 'Elegir de la lista'));
+    etqLista.appendChild(elegir);
+    caja.appendChild(etqLista);
+
+    const campos = [['Primer nombre', true], ['Segundo nombre', false], ['Primer apellido', true], ['Segundo apellido', true]].map(function (c) {
+      const etq = el('label'), inp = document.createElement('input');
+      if (!c[1]) inp.placeholder = 'Opcional';
+      inp.type = 'text';
+      inp.autocomplete = 'off';
+      inp.setAttribute('autocapitalize', 'words');
+      inp.addEventListener('input', function () { inp.setCustomValidity(''); });
+      etq.appendChild(el('span', '', c[0]));
+      etq.appendChild(inp);
+      caja.appendChild(etq);
+      return { inp: inp, falta: c[1] ? 'Falta el ' + c[0].toLowerCase() + '.' : null };
+    });
+    const alElegir = function () { caja.classList.toggle('de-lista', elegir.value !== ''); };
+    elegir.addEventListener('change', alElegir);
+
+    return {
+      /** Deja las casillas vacías y pone en la lista a quienes aún no tienen resultado. */
+      preparar: function () {
+        campos.forEach(function (c) { c.inp.value = ''; c.inp.setCustomValidity(''); });
+        const faltan = alumnosFaltan();
+        elegir.innerHTML = '';
+        elegir.appendChild(new Option('Escribir el nombre', ''));
+        faltan.forEach(function (a) { elegir.appendChild(new Option(a.nombre, a.nombre)); });
+        etqLista.classList.toggle('oculto', !faltan.length);
+        alElegir();
+      },
+      /** Nombre completo, o null (y señala la casilla) si falta algo obligatorio. */
+      leer: function () {
+        if (elegir.value) return elegir.value;
+        const mal = campos.find(function (c) { return c.falta && !c.inp.value.trim(); });
+        if (mal) {
+          mal.inp.setCustomValidity(mal.falta);
+          mal.inp.reportValidity();
+          return null;
+        }
+        return campos.map(function (c) { return c.inp.value.trim().replace(/\s+/g, ' '); }).filter(Boolean).join(' ');
+      },
+      copiarDe: function (otro) {
+        elegir.value = otro.elegido();
+        alElegir();
+        otro.textos().forEach(function (t, k) { campos[k].inp.value = t; });
+      },
+      elegido: function () { return elegir.value; },
+      textos: function () { return campos.map(function (c) { return c.inp.value; }); }
+    };
+  }
+
+  /** "27 / 100 · 22 correctas · 1 nula · 0 en blanco" */
+  function resumenNota(c) {
+    return c.obtenido + ' / ' + c.maximo + ' · ' + plural(c.correctas, 'correcta', 'correctas') + ' · ' +
+      plural(c.nulas, 'nula', 'nulas') + ' · ' + c.blancos + ' en blanco';
+  }
+
+  /** Tras tomar una foto: pregunta de quién es y guarda con ese nombre. */
+  function preguntarDeQuien() {
+    $('nombreNota').textContent = resumenNota(estado.escaneoActual.calificacion);
+    $('dlgNombre').showModal();
+  }
+
+  /**
+   * ¿El archivo se llama como lo nombra un teléfono (IMG_2041, WhatsApp
+   * Image…, 20261103_101500)? Entonces no dice de quién es la hoja.
+   */
+  function nombreDeTelefono(archivo) {
+    const n = nombreSinExtension(archivo);
+    return !/[a-záéíóúñü]{3}/i.test(n.replace(/\b(img|dsc|dcim|pxl|mvimg|image|imagen|photo|foto|whatsapp|screenshot|captura|scan|escaneo|camera|wa)\d*\b/gi, ' ')
+      .replace(/\b(at|de|del|am|pm|jpe?g)\b/gi, ' '));
+  }
+
+  /** Guarda la hoja recién leída. Promesa: el nombre, o false si el docente canceló. */
   function guardarNueva(nombre, codigo) {
     const e = estado.escaneoActual;
     if (!e) return Promise.resolve(false);
@@ -1950,10 +2050,11 @@
       const reg = guardarRegistro(persona.nombre, codigo || persona.codigo, e.calificacion, previo, e.archivo, e.calidad);
       if (estado.ultimosIds.indexOf(reg.id) < 0) estado.ultimosIds.push(reg.id);
       estado.escaneoActual = null;
+      $('tarjetaResultado').classList.add('oculto');
       renderAlumnos();
       return conservarHoja(reg.id, e, e.archivo, e.correcciones).then(function () {
         renderResultados();
-        return true;
+        return reg.nombre;
       });
     });
   }
@@ -1979,10 +2080,16 @@
       return;
     }
 
-    guardarNueva($('inNombre').value, $('inCodigo').value).then(function (ok) {
-      if (!ok) return;
-      cerrarHoja();
-      avisar('Resultado guardado. Sube la siguiente foto.');
+    if (!$('inNombre').value.trim()) {
+      if (e.sinNombre) { preguntarDeQuien(); return; }
+      $('inNombre').setCustomValidity('Escribe de quién es este resultado.');
+      $('inNombre').reportValidity();
+      return;
+    }
+    guardarNueva($('inNombre').value, $('inCodigo').value).then(function (guardado) {
+      if (!guardado) return;
+      if (!estado.escaneoActual) cerrarHoja();   // salvo que ya haya otra foto leída
+      avisar('Resultado de ' + guardado + ' guardado. Ya puedes seguir con la siguiente foto.');
     });
   }
 
@@ -2641,6 +2748,9 @@
   }
 
   function cablearEscaneo() {
+    persona.camara = camposPersona($('camPersona'));
+    persona.dialogo = camposPersona($('nombrePersona'));
+
     // --- Subida de fotos: botón, arrastrar y soltar ---
     $('btnElegir').addEventListener('click', function () { $('inputArchivo').click(); });
     $('inputArchivo').addEventListener('change', function () {
@@ -2677,6 +2787,16 @@
       document.addEventListener(ev, function (e) { if (!zona.contains(e.target)) e.preventDefault(); });
     });
 
+    $('formNombre').addEventListener('submit', function (e) {
+      const nombre = persona.dialogo.leer();
+      if (!nombre) { e.preventDefault(); return; }
+      $('inNombre').value = nombre;
+      guardarResultadoActual();
+    });
+    $('nombreDetalle').addEventListener('click', function () { $('dlgNombre').close(); });
+    // En una foto recién tomada, el nombre se escribe en la pregunta, por partes.
+    $('inNombre').addEventListener('click', function () { if (this.readOnly) preguntarDeQuien(); });
+    $('inNombre').addEventListener('input', function () { this.setCustomValidity(''); });
     $('btnGuardarResultado').addEventListener('click', guardarResultadoActual);
     $('btnDescartar').addEventListener('click', descartarHoja);
     $('inNombre').addEventListener('change', function () {

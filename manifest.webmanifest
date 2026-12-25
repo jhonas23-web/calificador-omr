@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Calificador de Exámenes OMR",
-  "short_name": "Calificador",
+  "name": "Calificador SVP",
+  "short_name": "Califica SVP",
   "description": "Califica exámenes de opción múltiple con la cámara del celular.",
   "lang": "es",
   "start_url": "./",

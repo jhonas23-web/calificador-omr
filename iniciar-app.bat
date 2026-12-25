@@ -16,7 +16,7 @@ if not errorlevel 1 (
 )
 
 echo.
-echo  Calificador OMR
+echo  Calificador SVP
 echo  ---------------------------------------------------
 echo  Abriendo http://localhost:8123/index.html
 echo.

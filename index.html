@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f2937">
-<title>Calificador de Exámenes OMR</title>
+<title>Calificador SVP</title>
 <link rel="stylesheet" href="style.css">
 
 <!-- App instalable en el celular (ver pwa.js y sw.js) -->
@@ -13,13 +13,14 @@
 <link rel="apple-touch-icon" href="iconos/icono-180.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Calificador">
+<meta name="apple-mobile-web-app-title" content="Califica SVP">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 </head>
 <body>
 
 <header class="cabecera">
-  <div class="marca">Calificador OMR</div>
+  <img class="marca-icono" src="iconos/icono-192.png" alt="" width="38" height="38">
+  <div class="marca">Calificador SVP<small>San Vicente de Paúl de Dolores</small></div>
   <div id="estadoCV" class="chip chip-espera">Cargando OpenCV…</div>
 </header>
 
@@ -451,7 +452,7 @@
 </main>
 
 <datalist id="listaAlumnos"></datalist>
-<div id="avisos" class="avisos" role="status" aria-live="polite"></div>
+<div id="avisos" class="avisos" popover="manual" role="status" aria-live="polite"></div>
 <div id="impresion" class="impresion"></div>
 
 <!-- Pregunta con botones (ver preguntar() en app.js) -->
@@ -459,6 +460,18 @@
   <h2 id="dlgTitulo"></h2>
   <p id="dlgTexto"></p>
   <div id="dlgBotones" class="dialogo-botones"></div>
+</dialog>
+
+<dialog id="dlgNombre" class="dialogo">
+  <form method="dialog" id="formNombre" novalidate>
+    <h2>¿De quién es este resultado?</h2>
+    <p id="nombreNota" class="nombre-nota"></p>
+    <div id="nombrePersona" class="persona"></div>
+    <div class="dialogo-botones">
+      <button type="button" class="btn btn-suave" id="nombreDetalle">Ver detalle antes</button>
+      <button type="submit" class="btn btn-exito">Guardar</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog id="dlgNuevo" class="dialogo">
@@ -526,7 +539,8 @@
   <div id="camResultado" class="cam-resultado oculto">
     <div class="cam-nota"><strong id="camPuntaje"></strong> <span id="camResumen"></span></div>
     <div id="camCalidad" class="calidad"></div>
-    <input type="text" id="camNombre" list="listaAlumnos" autocomplete="off" placeholder="Nombre del estudiante" aria-label="Nombre del estudiante">
+    <p class="pregunta-nombre">¿De quién es este resultado?</p>
+    <div id="camPersona" class="persona"></div>
     <div class="fila-botones">
       <button type="button" class="btn btn-exito" id="camGuardar">Guardar y siguiente</button>
       <button type="button" class="btn btn-suave" id="camRepetir">Repetir</button>

@@ -1,4 +1,4 @@
-# Calificador de Exámenes OMR
+# Calificador SVP
 
 App web que califica exámenes de opción múltiple (A–E) a partir de fotos de las hojas de
 respuestas. Funciona en la computadora y en el celular, también **sin internet**.
@@ -48,6 +48,8 @@ Si cambias la clave, los puntajes o la exigencia con hojas ya calificadas, la ap
 - **Fotos sueltas o en lote:** elígelas o arrástralas. El nombre del archivo se usa como nombre
   del estudiante (`Ana_Perez.jpg` → `Ana Perez`).
 - **Cámara guiada** (celular): dice qué corregir y dispara sola cuando la hoja se ve bien.
+- **Al tomar una foto** la app pregunta *¿De quién es este resultado?*: primer nombre, segundo
+  nombre (opcional) y los dos apellidos, o se elige de la lista de estudiantes.
 
 Consejos: buena luz, sin sombras ni flash, la hoja completa y lo más plana posible.
 
